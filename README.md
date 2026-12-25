@@ -25,6 +25,16 @@ For development, run `npm start` in `backend` and `npm run dev` in `frontend`.
 - `frontend`: React and Vite. React draws every screen (`src/App.jsx`, `src/ui`). The simulator (`src/game/sim.js`, three.js) runs outside React so the frame loop never waits for a render. They meet in `src/ui/store.js`.
 - `backend`: Node with `ws`. Rooms and flight data, in `server.js`.
 
+## Where you can fly
+
+- **Mussoorie:** the ridge from Happy Valley and the Library to Landour and Lal Tibba, with the Gun Hill ropeway. Pick **Winterline** for the dusk glow over the Doon valley.
+- **Shimla:** the Ridge and Christ Church, Jakhoo and its Hanuman statue, Rashtrapati Niwas, and the Kalka toy train.
+- **The valley:** two race courses, a concrete works and a summit hut.
+
+**Calm cruise** on the home page turns off wind and crashes, smooths the camera, clears the display and plays soft music.
+
+Both towns are 5.2 km square. Terrain, roads, railway, tree cover, and the position and size of the homes come from map and satellite data. Storeys, colours, roof types and window layouts are invented, and the landmarks are simplified models. Shop signs are made up.
+
 ## Connect a transmitter
 
 1. Plug the radio in by USB and choose **USB Joystick (HID)** on its screen.
@@ -70,8 +80,21 @@ Render's free plan sleeps when nobody is using it, so the first room after a qui
 
 The skies in `public/sky` are rendered ahead of time. To change them, run `npm run dev`, open `/tools/bake-clouds.html`, and save each image under its preset name, such as `golden.webp`.
 
+The towns in `public/maps` are baked from open map data by `tools/bake-town.py`. Its first lines say how to run it. Homes, streets and landmarks are assembled in `src/world/town.js`.
+
+## Credits
+
+- Roads, railway, places and Shimla buildings: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.
+- Other buildings: [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints), ODbL.
+- Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0.
+- Elevation: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS.
+
+The home page shows the map credit when a town is selected. Keep it there: the licences require it.
+
+Trees are scans too: `tools/bake-trees.html` turns the Poly Haven models `fir_sapling_medium`, `island_tree_01` and `tree_small_02` into the light versions in `public/trees`.
+
 Surface and plant scans are by [Poly Haven](https://polyhaven.com), released under CC0.
 
 ## Tests
 
-`npm test` in `frontend` covers physics, courses, input, frame pacing and network playback. `npm test` in `backend` covers rooms.
+`npm test` in `frontend` covers physics, courses, the towns, input, frame pacing and network playback. `npm test` in `backend` covers rooms.

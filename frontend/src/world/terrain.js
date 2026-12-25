@@ -1,6 +1,15 @@
 import { clamp, fbm, lerp, noise2, ridged, smoothstep } from '../core/math.js';
 
-export const SIZE = 2800, CELLS = 700, STEP = SIZE / CELLS, HALF = SIZE / 2;
+export const CELLS = 700;
+/** Every map is a 700 x 700 grid. scale: height units of the file. haze: air density against the valley map. */
+export const MAPS = {
+  valley: { id: 'valley', size: 2800, file: 'terrain.bin', mask: 1400, haze: 1, falloff: 0.0042 },
+  mussoorie: { id: 'mussoorie', size: 5200, file: 'maps/mussoorie.bin', mask: 2048, town: true, haze: 0.13, falloff: 0.0011 },
+  shimla: { id: 'shimla', size: 5200, file: 'maps/shimla.bin', mask: 2048, town: true, haze: 0.13, falloff: 0.0011 },
+};
+// Live bindings: useMap() switches every importer to the new map's dimensions
+export let MAP = MAPS.valley, SIZE = MAP.size, STEP = SIZE / CELLS, HALF = SIZE / 2;
+export function useMap(id) { MAP = MAPS[id]; SIZE = MAP.size; STEP = SIZE / CELLS; HALF = SIZE / 2; return MAP; }
 export const WATER = 0;
 export const LAKE = { x: 380, z: -260, r: 150 };
 
@@ -52,11 +61,11 @@ export function applyPads(H) {
 }
 
 export class Terrain {
-  /** @param buffer contents of public/terrain.bin */
-  constructor(buffer) {
-    const q = new Uint16Array(buffer);
-    if (q.length !== N * N) throw new Error('terrain.bin does not match this version');
-    this.H = Float32Array.from(q, (v) => H0 + v * HS);
+  /** @param buffer contents of public/terrain.bin, or of a town map, which has land cover after the heights */
+  constructor(buffer, h0 = H0, hs = HS) {
+    const q = new Uint16Array(buffer, 0, N * N);
+    this.H = Float32Array.from(q, (v) => h0 + v * hs);
+    if (buffer.byteLength >= N * N * 3) this.cover = new Uint8Array(buffer, N * N * 2, N * N);
     this._n = [0, 1, 0];
   }
 

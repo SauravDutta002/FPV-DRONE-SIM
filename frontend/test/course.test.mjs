@@ -32,7 +32,7 @@ export function autopilot(q, race, terrain, cruise) {
   return { throttle: clamp(0.5 + clamp((ty - q.p[1]) * 1.8, -8, 8) / 18), pitch: clamp(Math.atan2(fwd, 9.8) / lim, -1, 1), roll: clamp(Math.atan2(right, 9.8) / lim, -1, 1), yaw: clamp(-e * 0.9, -0.6, 0.6) };
 }
 
-for (const loc of LOCATIONS) test(`${loc.id}: spawn is clear and the drone rests upright`, () => {
+for (const loc of LOCATIONS.filter((l) => l.map === 'valley')) test(`${loc.id}: spawn is clear and the drone rests upright`, () => {
   const w = new CollisionWorld(terrain); addColliders(w, structures, flora);
   const { x, z, yaw } = loc.spawn, q = new Quad();
   for (let slot = 0; slot < 4; slot++) {

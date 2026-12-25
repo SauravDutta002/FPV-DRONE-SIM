@@ -5,6 +5,11 @@ export class CollisionWorld {
   constructor(terrain) {
     this.t = terrain; this.grid = new Map(); this.list = null; this.key = null; this.dynamic = [];
   }
+  /** Tree trunks, kept as packed numbers: a town has well over a hundred thousand. */
+  setTrees(trees) {
+    const N = trees.length, W = 1024, T = (this.trees = { W, at: new Uint32Array(W * W + 1), d: new Float32Array(N * 5) }), cell = trees.map((p) => (Math.floor(p.x / CELL) + W / 2) * W + Math.floor(p.z / CELL) + W / 2);
+    for (const c of cell) T.at[c + 1]++; for (let i = 0; i < W * W; i++) T.at[i + 1] += T.at[i]; const n = T.at.slice(); trees.forEach((p, i) => T.d.set([p.x, p.z, p.y - 1, p.y + p.h * 0.8, 0.018 * p.h], n[cell[i]]++ * 5)); this.key = null;
+  }
   height(x, z) { return this.t.height(x, z); }
 
   add(s, tag) {
@@ -40,7 +45,9 @@ export class CollisionWorld {
   /** Broad phase: caches the candidate list for the drone's cell. */
   near(x, y, z) {
     const k = Math.floor(x / CELL) * 4096 + Math.floor(z / CELL);
-    if (k !== this.key) { this.key = k; this.list = this.grid.get(k) || []; }
+    if (k !== this.key) { this.key = k; this.list = this.grid.get(k) || []; const T = this.trees;
+      if (T) { const i = Math.floor(x / CELL) + T.W / 2, j = Math.floor(z / CELL) + T.W / 2; for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) { if (a < 0 || b < 0 || a >= T.W || b >= T.W) continue; for (let q = T.at[a * T.W + b]; q < T.at[a * T.W + b + 1]; q++) { const o = q * 5, d = T.d; if (!this.list.own) { this.list = this.list.slice(); this.list.own = true; } this.list.push({ k: 'cyl', x: d[o], z: d[o + 1], y0: d[o + 2], y1: d[o + 3], r: d[o + 4] }); } } }
+    }
     return this.list.length > 0 || y - this.t.height(x, z) < 1.2;
   }
 

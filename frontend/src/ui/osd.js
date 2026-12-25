@@ -9,7 +9,7 @@ export class OSD {
   constructor({ root: el, sticks }, app) {
     this.el = el; this.sticks = sticks; this.app = app; this.v = new THREE.Vector3(); this.tags = new Map(); this.cache = new Map();
     this.t = {}; el.querySelectorAll('[data-t]').forEach((n) => (this.t[n.dataset.t] = n));
-    this.hz = el.querySelector('.hz'); this.hzl = el.querySelector('.hzl'); this.bar = el.querySelector('.bar i'); this.st = el.querySelector('.br'); this.ptr = el.querySelector('.ptr'); this.tagBox = el.querySelector('.tags'); this.raceEl = el.querySelector('.race'); this.bigT = 0; this.slowT = 0;
+    this.hz = el.querySelector('.hz'); this.hzl = el.querySelector('.hzl'); this.bar = el.querySelector('.bar i'); this.st = el.querySelector('.br'); this.ptr = el.querySelector('.ptr'); this.tagBox = el.querySelector('.tags'); this.raceEl = el.querySelector('.race'); this.bigT = 0; this.slowT = 0; this.placeEl = el.querySelector('.place');
   }
   show(on) { this.el.hidden = !on; }
   toggle() { this.el.classList.toggle('off'); }
@@ -17,6 +17,11 @@ export class OSD {
   flash(s, t = 1.1, cls = '') { this.set('big', s); this.t.big.className = cls; this.bigT = t; }
   split(e) { const G = this.app.ghost, p = this.app.race; if (!G?.length) return; this.note = null; const g = p.gates[e.index]; let b = null; for (const r of G) { const d = Math.hypot(r[1] - g.x, r[3] - g.z); if (d < 6 && (!b || d < b.d)) b = { d, t: r[0] }; } if (b) { const x = e.split - b.t; this.flash(`${x < 0 ? '−' : '+'}${Math.abs(x).toFixed(2)}`, 1, x < 0 ? 'good' : 'bad'); } }
   lap(e, old) { this.flash(e.type === 'finish' ? 'Finish  ' + fmt(e.total) : fmt(e.time), e.type === 'finish' ? 6 : 2.4, !old || e.time < old ? 'good' : ''); }
+  /** Name the landmark below, once, when it comes close. */
+  place(town, p) {
+    let best = null, d = 1; for (const m of town?.places || []) { const k = Math.hypot(m.x - p[0], m.z - p[2], Math.max(0, p[1] - m.y - 60)) / (m.r + 25); if (k < d) { d = k; best = m; } }
+    if (best !== this.here) { this.here = best; clearTimeout(this.placeT); if (best) { this.placeEl.textContent = best.name; this.placeEl.classList.add('on'); this.placeT = setTimeout(() => this.placeEl.classList.remove('on'), 4200); } else this.placeEl.classList.remove('on'); }
+  }
   dropTag(id) { this.tags.get(id)?.remove(); this.tags.delete(id); }
 
   update(dt) {
@@ -30,6 +35,7 @@ export class OSD {
     const race = a.race.gates.length > 0; this.raceEl.hidden = !race;
     if (race) this.set('lap', fmt(a.race.running ? a.race.lapTime : a.race.done ? a.race.last : 0));
     if ((this.slowT += dt) > 0.1) {
+      this.el.classList.toggle('calm', settings.calm); this.place(a.town, q.p);
       this.slowT = 0; const cell = q.vbat / SPEC.cells, sp = Math.hypot(...q.v) * 3.6, alt = q.p[1] - a.terrain.surface(q.p[0], q.p[2]);
       this.set('speed', sp.toFixed(0)); this.set('alt', alt.toFixed(alt < 10 ? 1 : 0)); this.set('vs', `${q.v[1] < -0.05 ? '−' : '+'}${Math.abs(q.v[1]).toFixed(1)} m/s`);
       this.set('cell', cell.toFixed(2) + ' V'); this.set('pack', `${q.vbat.toFixed(1)} V   ${q.amps.toFixed(0)} A   ${(q.used * 1000).toFixed(0)} mAh`); this.bar.style.transform = `scaleX(${Math.max(0, q.soc)})`; this.t.cell.parentElement.classList.toggle('bad', cell < 3.4);

@@ -22,7 +22,8 @@ class UI {
 
   // ---------- called by the simulator ----------
   progress(msg, k = this.load.k) { this.load = { ...this.load, msg, k }; this.touch(); }
-  loaded() { this.load = { ...this.load, done: true }; this.touch(); setTimeout(() => { this.load = { ...this.load, gone: true }; this.touch(); }, 700); }
+  loading(msg) { this.load = { msg, k: 0.05, done: false, gone: false }; this.touch(); }
+  loaded() { this.load = { ...this.load, done: true }; this.touch(); setTimeout(() => { if (this.load.done) { this.load = { ...this.load, gone: true }; this.touch(); } }, 700); }
   tick(dt) { for (const f of this.frames) f(dt); this.wiz?.update(dt); }
   toast(s) { this.message = s; this.messageOn = true; clearTimeout(this.toastTimer); this.toastTimer = setTimeout(() => { this.messageOn = false; this.touch(); }, 2200); this.touch(); }
   device() { this.wiz = null; this.touch(); }
@@ -48,7 +49,7 @@ class UI {
     save(); this.touch();
   }
   setMode(m) { this.app.mode = m; this.touch(); }
-  setLocation(id) { const { net } = this.app; if (net.online) { net.send({ type: 'settings', location: id }); return; } this.app.setLocation(id); save(); this.touch(); }
+  setLocation(id) { const { net } = this.app; if (net.online) { net.send({ type: 'settings', location: id }); return; } settings.location = id; this.app.setLocation(id); save(); this.touch(); }
   setTime(id) { const { net } = this.app; if (net.online) { net.send({ type: 'settings', time: id }); return; } this.app.setTime(id); save(); this.touch(); }
   setRateType(t) { settings.rates.type = t; save(); this.touch(); }
   setRate(axis, i, v) { settings.rates[settings.rates.type][axis][i] = v; save(); this.touch(); }

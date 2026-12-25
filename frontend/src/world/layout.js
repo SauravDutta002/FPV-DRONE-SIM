@@ -10,7 +10,17 @@ export const SUMMIT = { x: -760, z: -280, h: 194, yaw: -1.924 };
 // Gate: [x, z, height above surface (centre of opening), kind, yaw override (deg)]
 export const LOCATIONS = [
   {
-    id: 'meadow', name: 'Meadow circuit', kind: 'race', laps: 3,
+    id: 'mussoorie', map: 'mussoorie', name: 'Mussoorie', kind: 'free',
+    blurb: 'Lift off from Gun Hill, over the Mall and the Doon valley.',
+    spawn: { x: -345, z: -408, yaw: 2.9 }, gates: [],
+  },
+  {
+    id: 'shimla', map: 'shimla', name: 'Shimla', kind: 'free',
+    blurb: 'From the Ridge past Christ Church, up to Jakhoo and the toy train.',
+    spawn: { x: 1392, z: -128, yaw: -2.0 }, gates: [],
+  },
+  {
+    id: 'meadow', map: 'valley', name: 'Meadow circuit', kind: 'race', laps: 3,
     blurb: 'Thirteen gates on a mown floor. Tight, flat, fast.',
     spawn: { x: 0, z: 52, yaw: 0 },
     gates: [
@@ -20,7 +30,7 @@ export const LOCATIONS = [
     ],
   },
   {
-    id: 'ridge', name: 'Lake and ridge run', kind: 'race', laps: 2,
+    id: 'ridge', map: 'valley', name: 'Lake and ridge run', kind: 'race', laps: 2,
     blurb: 'Nearly two kilometres. Under the bridge, up past the turbines.',
     spawn: { x: 122, z: -172, yaw: -0.85 },
     gates: [
@@ -30,12 +40,12 @@ export const LOCATIONS = [
     ],
   },
   {
-    id: 'works', name: 'Concrete works', kind: 'free',
+    id: 'works', map: 'valley', name: 'Concrete works', kind: 'free',
     blurb: 'An abandoned plant with gaps, stairwells and a crane to dive.',
     spawn: { x: -400, z: 372, yaw: 0 }, gates: [],
   },
   {
-    id: 'summit', name: 'Summit cruise', kind: 'free',
+    id: 'summit', map: 'valley', name: 'Summit cruise', kind: 'free',
     blurb: 'Launch from a mountain hut and surf the ridgelines together.',
     spawn: { x: -757.2, z: -279, yaw: SUMMIT.yaw }, gates: [],
   },
@@ -98,8 +108,8 @@ export function buildStructures(t) {
 
   // ---------- Race venue ----------
   const V = 8;
-// Launch mats, four to a grid, at every location
-  for (const { spawn: p, id } of LOCATIONS) for (let i = 0; i < 4; i++) {
+  // Launch mats, four to a grid, at every location
+  for (const { spawn: p, id } of LOCATIONS.filter((l) => l.map === 'valley')) for (let i = 0; i < 4; i++) {
     const o = (i - 1.5) * GRID, x = p.x + o * Math.cos(p.yaw), z = p.z - o * Math.sin(p.yaw);
     box('mat', x, (id === 'summit' ? SUMMIT.h : t.height(x, z)) + 0.03, z, 1.5, 0.07, 1.5, p.yaw, i % 2 ? 0x2b2f33 : 0x202427);
   }
@@ -305,6 +315,6 @@ export const nearLake = (x, z) => Math.hypot(x - LAKE.x, z - LAKE.z) < 320;
 
 export function addColliders(world, structures, flora) {
   for (const s of structures) if (s.solid !== false && (s.k === 'box' || s.k === 'cyl' || s.k === 'cap')) world.add({ ...s });
-  for (const p of flora.trees) world.add({ k: 'cyl', x: p.x, z: p.z, y0: p.y - 1, y1: p.y + p.h * 0.8, r: 0.02 * p.h });
+  world.setTrees(flora.trees);
   for (const p of flora.rocks) if (p.r > 0.7) world.add({ k: 'cap', a: [p.x, p.y, p.z], b: [p.x, p.y + 0.05, p.z], r: p.r * 0.72 });
 }

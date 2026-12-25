@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { LOCATIONS } from '../../world/layout.js';
 import { PILOT_COLORS } from '../../net/net.js';
 import { settings } from '../../settings.js';
-import { Menu, Places, Times } from '../parts.jsx';
+import { Check, Credits, Menu, Places, Times } from '../parts.jsx';
 import { ui, useUI } from '../store.js';
+
+const Calm = () => <Check label="Calm cruise" note="Still air, soft music, a gliding camera and no crashes" value={settings.calm} onChange={(v) => ui.set('calm', v)} />;
 
 export function Home() {
   useUI();
@@ -12,7 +14,9 @@ export function Home() {
     <p className="lede">Real quad physics, flown with your own transmitter.</p>
     <Places current={settings.location} />
     <Times />
+    <Calm />
     <div className="cta"><button className="go" autoFocus onClick={() => ui.app.fly()}>Fly</button><button className="alt" onClick={() => ui.show('join')}>Fly with friends</button></div>
+    <Credits location={settings.location} />
   </Menu>;
 }
 
@@ -51,6 +55,7 @@ export function Room() {
     {!host && <p className="lede sm">The host picks the location.</p>}
     <Places current={room.location} disabled={!host} />
     <Times disabled={!host} />
+    <Calm />
     <div className="cta"><button className="go" autoFocus onClick={() => ui.app.fly()}>Fly</button>{race && host && <button className="alt" onClick={() => ui.race()}>Start race for everyone</button>}</div>
   </Menu>;
 }

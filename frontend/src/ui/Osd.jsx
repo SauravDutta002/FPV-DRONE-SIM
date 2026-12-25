@@ -25,6 +25,7 @@ export default memo(function Osd({ ref }) {
     <div className="o br"><Gimbals ref={sticks} size="sm" /></div>
     <div className="mid"><strong data-t="big" /><span data-t="warn" /></div>
     <div className="ptr" hidden><svg viewBox="0 0 24 24"><path d="M12 2l8 18-8-4-8 4z" /></svg><span /></div>
+    <div className="place" />
     <div className="tags" />
   </div>;
 });

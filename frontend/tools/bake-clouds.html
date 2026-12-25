@@ -45,7 +45,7 @@ void main(){
 }` })));
 window.bake = async (id) => {
   const p = PRESETS[id], el = p.el * Math.PI / 180, az = p.az * Math.PI / 180; u.sun.value.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)); const k = id === 'night' ? 0.16 : id === 'overcast' ? 0.5 : 1.0;
-  u.sunC.value.fromArray(p.sun).multiplyScalar(k); u.zen.value.fromArray(p.zenith); u.hz.value.fromArray(p.horizon); u.glow.value.fromArray(p.glow); u.cov.value = { golden: 0.5, midday: 0.46, overcast: 0.95, night: 0.42 }[id];
+  u.sunC.value.fromArray(p.sun).multiplyScalar(k); u.zen.value.fromArray(p.zenith); u.hz.value.fromArray(p.horizon); u.glow.value.fromArray(p.glow); u.cov.value = { golden: 0.5, midday: 0.46, overcast: 0.95, night: 0.42, winterline: 0.3 }[id];
   const c = document.createElement('canvas'); c.width = W; c.height = H * 2; const g = c.getContext('2d');
   for (u.mode.value = 0; u.mode.value < 2; u.mode.value++) for (let y = 0; y < H; y += TY) { for (let x = 0; x < W; x += TX) { u.off.value.set(x, y); r.render(sc, cam); g.drawImage(r.domElement, x, H * (u.mode.value + 1) - y - TY); } await new Promise((q) => setTimeout(q, 0)); }
   c.style.width = '100%'; c.title = id; document.body.append(c); return c.toDataURL('image/webp', 0.86);

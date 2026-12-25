@@ -58,6 +58,12 @@ export function RadioCard() {
   </div></aside>;
 }
 
+/** The licences of the town data ask for credit wherever the maps are shown. */
+export function Credits({ location }) {
+  if (LOCATIONS.find((l) => l.id === location)?.map === 'valley') return null;
+  return <p className="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, Microsoft building footprints, ESA WorldCover, Terrain Tiles</p>;
+}
+
 /** Frame shared by the menu screens: nav, left column, transmitter card. */
 export function Menu({ children }) {
   return <><div className="scrim" /><Nav /><main className="home">{children}</main><RadioCard /></>;

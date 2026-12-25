@@ -1,13 +1,16 @@
 import * as THREE from 'three';
-import { ATM, PRESETS, Shade, Sky, TIME, makeNoise, shareTextures } from '../render/atmosphere.js';
+import { ATM, LIT, PRESETS, Shade, Sky, TIME, makeNoise, setAirMap, shareTextures } from '../render/atmosphere.js';
 import { loadScans } from '../render/scans.js';
 import { DroneModel } from '../render/drone.js';
 import { Post } from '../render/post.js';
-import { Terrain, HALF, WATER } from '../world/terrain.js';
+import { Terrain, HALF, MAP, WATER, useMap } from '../world/terrain.js';
 import { GRID, LOCATIONS, addColliders, buildFlora, buildGates, buildStructures, gateSolids } from '../world/layout.js';
 import { Ground, Grass } from '../world/ground.js';
 import { Forest } from '../world/forest.js';
 import { Gates, Structures, buildMaterials } from '../world/structures.js';
+import { buildTown, townColliders } from '../world/town.js';
+import { TownView } from '../world/townview.js';
+import { Horizon } from '../world/horizon.js';
 import { CollisionWorld } from '../physics/colliders.js';
 import { Quad } from '../physics/quad.js';
 import { FlightController } from '../physics/fc.js';
@@ -23,10 +26,10 @@ import { OSD } from '../ui/osd.js';
 
 const DT = 0.001;
 const QUALITY = {
-  low: { dpr: 0.8, samples: 0, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 60, detail: 0.5 },
-  medium: { dpr: 1, samples: 2, shadow: 1024, grass: 11000, radius: 27, bloom: true, trees: 85, detail: 0.8 },
-  high: { dpr: 1.5, samples: 4, shadow: 2048, grass: 30000, radius: 42, bloom: true, trees: 140, detail: 1.2 },
-  ultra: { dpr: 2, samples: 4, shadow: 4096, grass: 70000, radius: 62, bloom: true, trees: 220, detail: 1.8 },
+  low: { dpr: 0.8, samples: 0, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 40, detail: 0.5 },
+  medium: { dpr: 1, samples: 2, shadow: 1024, grass: 11000, radius: 27, bloom: true, trees: 58, detail: 0.8 },
+  high: { dpr: 1.5, samples: 4, shadow: 2048, grass: 30000, radius: 42, bloom: true, trees: 90, detail: 1.2 },
+  ultra: { dpr: 2, samples: 4, shadow: 4096, grass: 70000, radius: 62, bloom: true, trees: 140, detail: 1.8 },
 };
 
 const T0 = performance.now(), marks = [];
@@ -41,22 +44,14 @@ export class Sim {
     }
     r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.enabled = true; r.info.autoReset = false; r.debug.checkShaderErrors = import.meta.env.DEV;
     this.scene = new THREE.Scene(); this.scene.fog = new THREE.FogExp2(0xffffff, 0.0005);
-    this.camera = new THREE.PerspectiveCamera(60, 1, 0.08, 5200);
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.08, 170000);
     await step('Loading the valley', 0.1);
-    const heights = fetch(import.meta.env.BASE_URL + 'terrain.bin').then((x) => { if (!x.ok) throw new Error('terrain.bin is missing'); return x.arrayBuffer(); }), scansP = loadScans(this.quality === 'low');
-    this.terrain = new Terrain(await heights); this.noise = makeNoise(); const shade = new Shade(this.terrain.H); shareTextures(this.noise, shade.tex);
-    await step('Planting forest', 0.35);
-    const structs = buildStructures(this.terrain), flora = buildFlora(this.terrain);
-    this.world = new CollisionWorld(this.terrain); addColliders(this.world, structs, flora);
-    await step('Laying ground', 0.5);
-    this.ground = new Ground(this.terrain, flora, this.noise, (this.scans = await scansP)); this.scene.add(this.ground.group);
-    await step('Raising structures', 0.7);
-    this.forest = new Forest(flora, r, this.noise, this.scans); this.scene.add(this.forest.group);
-    this.structs = new Structures(structs, buildMaterials(this.noise, this.scans)); this.scene.add(this.structs.group);
-    for (const g of [this.forest.group, this.ground.group]) { g.updateMatrixWorld(true); g.updateMatrixWorld = () => {}; }   // never moves
+    this.loc = LOCATIONS.find((l) => l.id === settings.location) || LOCATIONS[0]; const first = this.fetchMap(this.loc.map);
+    this.noise = makeNoise(); this.shade = new Shade(); shareTextures(this.noise, this.shade.tex); this.scans = await loadScans(this.quality === 'low');
+    await this.buildWorld(this.loc.map, await first, 0.3);
     this.gatesView = new Gates(); this.scene.add(this.gatesView.group);
     this.sun = new THREE.DirectionalLight(0xffffff, 3); this.sun.castShadow = true; this.fill = new THREE.PointLight(0xfff0dd, 0, 4, 1.6); this.scene.add(this.sun, this.sun.target, this.fill);
-    this.sky = new Sky(this.noise, shade); this.scene.add(this.sky.mesh);
+    this.sky = new Sky(this.noise, this.shade); this.scene.add(this.sky.mesh);
     await step('Building your quad', 0.82);
     await document.fonts.load('800 40px "Archivo Variable"').catch(() => {});
     this.drone = new DroneModel(PILOT_COLORS[0]); this.scene.add(this.drone.group);
@@ -68,7 +63,7 @@ export class Sim {
     this.state = 'menu'; this.armed = false; this.crashed = false; this.acc = 0; this.camPos = new THREE.Vector3(); this.menuT = 0.6; this.pacer = new Pacer(); this.lock = 0; this.fade = 0; this.board = new Map();
     this.osd = new OSD(osd, this); this.ui = ui; ui.app = this;
     if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) { window.app = this; this.marks = marks; }
-    this.applyTune(); this.applyQuality(); this.light(settings.time, await this.sky.load(settings.time)); this.setLocation(settings.location);
+    this.applyTune(); this.applyQuality(); this.light(settings.time, await this.sky.load(settings.time)); this.place(this.loc);
     this.bind();
     await step('Compiling shaders', 0.92);
     this.placeMenuCamera(0); await this.precompile();
@@ -76,6 +71,42 @@ export class Sim {
     await step('Ready', 1); ui.loaded();
     const code = new URLSearchParams(location.search).get('room'); if (code) ui.invite(code); else ui.show('home');
     this.ready = true;
+  }
+
+  // ---------- maps ----------
+  async fetchMap(id) {
+    const get = async (f, as = 'arrayBuffer') => { const r = await fetch(import.meta.env.BASE_URL + f); if (!r.ok) throw new Error(f + ' is missing'); return r[as](); };
+    if (id === 'valley') return { heights: await get('terrain.bin') };
+    const [heights, data, far] = await Promise.all([get(`maps/${id}.bin`), get(`maps/${id}.json`, 'json'), get(`maps/${id}-far.bin`)]); return { heights, data, far };
+  }
+  /** Build everything that stands on one map, replacing the last one. */
+  async buildWorld(id, src, k0) {
+    const at = (k) => k0 + (0.8 - k0) * k;
+    if (this.worldGroup) { this.scene.remove(this.worldGroup); this.worldGroup.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); for (const m of [o.material || []].flat()) m.dispose(); }); this.forest.dispose(); this.ground.mask.dispose(); this.ground.heightTex.dispose(); if (this.grass) { this.scene.remove(this.grass.mesh); this.grass.mesh.geometry.dispose(); this.grass.mesh.material.dispose(); this.grass = null; }
+      this.structs.dispose(); this.town = this.world = this.forest = this.ground = this.structs = this.townView = this.horizon = null; await step('Packing up', k0); }
+    useMap(id); setAirMap(); const G = (this.worldGroup = new THREE.Group()), { heights, data, far } = src; this.scene.add(G);
+    this.terrain = data ? new Terrain(heights, 0, data.hs) : new Terrain(heights); this.shade.load(this.terrain.H);
+    await step(data ? 'Building the town' : 'Raising structures', at(0.1));
+    const t = this.terrain, town = (this.town = data ? buildTown(id, data, t.cover, t, LOCATIONS.filter((l) => l.map === id).map((l) => l.spawn)) : null), list = town ? town.list : buildStructures(t), flora = town ? { trees: town.trees, rocks: [] } : buildFlora(t);
+    this.world = new CollisionWorld(t); addColliders(this.world, list, flora); if (town) townColliders(this.world, town);
+    await step('Laying ground', at(0.3)); this.ground = new Ground(t, flora, this.noise, this.scans, town); G.add(this.ground.group);
+    await step('Planting forest', at(0.55)); this.forest = new Forest(flora, this.renderer, this.noise, this.scans, !!town); G.add(this.forest.group); flora.trees = null; if (town) town.trees = null;
+    await step(town ? 'Opening the shutters' : 'Raising structures', at(0.8)); const mats = buildMaterials(this.noise, this.scans); this.structs = new Structures(list, mats); G.add(this.structs.group);
+    this.townView = town ? new TownView(town, mats) : null; if (town) G.add(this.townView.group);
+    if (far) { this.horizon = new Horizon(far, data.base); G.add(this.horizon.mesh); }
+    // The graphics card keeps its own copy of the geometry: let go of ours once it is uploaded
+    const free = function () { this.array = null; };
+    G.traverse((o) => { if (!o.geometry) return; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); for (const a of Object.values(o.geometry.attributes)) a.onUpload(free); if (o.isInstancedMesh && !this.forest.near.some((e) => e.leaf === o || e.wood === o)) { if (!o.boundingSphere) o.computeBoundingSphere(); o.instanceMatrix.onUpload(free); o.instanceColor?.onUpload(free); } });
+    for (const g of [this.forest.group, this.ground.group]) { g.updateMatrixWorld(true); g.updateMatrixWorld = () => {}; }   // never moves
+  }
+  /** Swap to another map behind the loading view. */
+  async changeMap(id) {
+    this.busy = true; this.ui.loading('Travelling there'); this.osd.show(false); this.audio.update(this.quad, 0, 0, false);
+    try {
+      const src = await this.fetchMap(id); await this.buildWorld(id, src, 0.1);
+      const q = this.q; if (q.grass) { this.grass = new Grass(this.ground, this.noise, this.scans, q.grass, q.radius); this.scene.add(this.grass.mesh); }
+      this.light(settings.time, this.sky.u.clouds.value); await step('Compiling shaders', 0.92); await this.precompile();
+    } finally { this.busy = false; this.last = performance.now(); this.ui.loaded(); if (this.state === 'fly') this.osd.show(true); }
   }
 
   // ---------- configuration ----------
@@ -109,9 +140,19 @@ export class Sim {
     const t = await clouds; if (settings.time !== id) { t.dispose(); return; }
     this.light(id, t);
   }
-  light(id, clouds) { const p = PRESETS[id]; this.sky.apply(p, clouds, this.scene, this.renderer, this.sun); this.night = id === 'night'; this.structs.setNight(this.night); this.post.bloom.strength = this.night ? 0.42 : 0.2; this.post.bloom.threshold = this.night ? 0.95 : 1.25; }
-  setLocation(id) {
-    const l = (this.loc = LOCATIONS.find((x) => x.id === id) || LOCATIONS[0]); settings.location = l.id;
+  light(id, clouds) { const p = PRESETS[id]; this.sky.apply(p, clouds, this.scene, this.renderer, this.sun); this.night = id === 'night'; this.structs.setNight(this.night); if (this.town) this.structs.mats.glass.emissiveIntensity = LIT.value * 1.5; this.post.bloom.strength = this.night ? 0.42 : p.band ? 0.34 : 0.2; this.post.bloom.threshold = this.night ? 0.95 : 1.25; }
+  /** Same map: instant. Another map: loads it first. If the choice changes meanwhile, the last one wins. */
+  async setLocation(id) {
+    const l = LOCATIONS.find((x) => x.id === id) || LOCATIONS[0]; this.want = l;
+    if (this.travel) return this.travel;
+    if (l.map !== MAP.id) {
+      this.travel = (async () => { while (this.want.map !== MAP.id) await this.changeMap(this.want.map); })();
+      try { await this.travel; } catch (e) { console.error(e); this.ui.toast('Could not load that map. Check your connection.'); if (this.loc.map !== MAP.id) location.reload(); return; } finally { this.travel = null; }
+    }
+    this.place(this.want); this.ui.touch();
+  }
+  place(l) {
+    this.loc = l; settings.location = l.id; this.near = null;
     this.world.clear('gate'); const g = buildGates(l, this.terrain); for (const x of g) for (const s of gateSolids(x)) this.world.add(s, 'gate');
     this.gatesView.build(g); this.race = new Race(g, l.laps || 1); this.board.clear(); this.ghost = null;
     try { this.ghost = JSON.parse(localStorage.getItem('kestrel.ghost.' + l.id)); } catch { /* none saved */ }
@@ -140,7 +181,7 @@ export class Sim {
   }
   crash(v) { if (this.crashed) return; this.crashed = true; this.armed = false; this.crashT = 0; this.audio.hit(v); }
 
-  fly() { this.audio.start(); this.audio.setVolume(settings.volume); this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.osd.show(true); this.respawn(); save(); }
+  fly() { if (this.busy) return; this.audio.start(); this.audio.setVolume(settings.volume); this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.osd.show(true); this.respawn(); save(); }
   pause() { if (this.state !== 'fly') return; this.state = 'pause'; this.input.capture = false; this.audio.update(this.quad, 0, 0, false); this.ui.show('pause'); }
   resume() { this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.last = performance.now(); }
   toMenu() { this.state = 'menu'; this.input.capture = false; this.osd.show(false); this.audio.update(this.quad, 0, 0, false); this.respawn(true); this.lock = 0; this.ui.show(this.net.online ? 'room' : 'home'); }
@@ -163,13 +204,13 @@ export class Sim {
     const n = this.net;
     n.addEventListener('joined', () => { this.ui.joined(); this.respawn(true); this.drone.setColor(PILOT_COLORS[n.id]); });
     n.addEventListener('room', ({ detail: m }) => {
-      if (m.location !== this.loc.id) { this.setLocation(m.location); } if (m.time !== settings.time) this.setTime(m.time);
+      if (m.location !== (this.travel ? this.want : this.loc).id) this.setLocation(m.location); if (m.time !== settings.time) this.setTime(m.time);
       for (const id of [...this.remotes.keys()]) if (!m.pilots.some((p) => p.id === id)) this.dropRemote(id);
       this.ui.room(m);
     });
     n.addEventListener('error', ({ detail: m }) => this.ui.netError(m.reason));
     n.addEventListener('closed', ({ detail }) => { for (const id of [...this.remotes.keys()]) this.dropRemote(id); this.ui.netClosed(detail.was); });
-    n.addEventListener('race', ({ detail: m }) => { if (this.state !== 'fly') this.fly(); this.board.clear(); this.ui.touch(); this.respawn(); this.lock = m.delay / 1000; this.lit = 9; });
+    n.addEventListener('race', async ({ detail: m }) => { if (this.travel) await this.travel; if (this.state !== 'fly') this.fly(); this.board.clear(); this.ui.touch(); this.respawn(); this.lock = m.delay / 1000; this.lit = 9; });
     n.addEventListener('lap', ({ detail: m }) => { const e = this.board.get(m.id) || { laps: 0, best: Infinity, total: null }; e.laps = m.lap; e.best = Math.min(e.best, m.time); e.total = m.total; this.board.set(m.id, e); this.ui.touch(); });
   }
   ctxResume() { if (this.audio.ctx?.state === 'suspended') this.audio.ctx.resume(); }
@@ -179,7 +220,7 @@ export class Sim {
   nextMode() { const l = ['angle', 'horizon', 'acro']; this.mode = l[(l.indexOf(this.mode) + 1) % 3]; }
 
   simulate(dt) {
-    const { quad: q, fc, input, env, race } = this, s = { ...input.sticks }, W = settings.wind;
+    const { quad: q, fc, input, env, race } = this, s = { ...input.sticks }, W = settings.calm ? 0 : settings.wind;
     env.wind[0] = W * 0.8; env.wind[2] = W * 0.55; env.gust = W * 0.35; env.infiniteBattery = settings.infinite;
     this.noArm -= dt;
     if (this.lock > 0) { this.lock -= dt; const n = Math.ceil(this.lock); if (n < this.lit && n <= 3) { this.lit = n; this.audio.beep(n > 0 ? 880 : 1760, n > 0 ? 0.12 : 0.45, 0.2); } if (this.lock <= 0) this.goT = 1; }
@@ -196,9 +237,9 @@ export class Sim {
       this.acc -= DT;
       q.step(DT, this.armed && !dead ? fc.update(DT, s, q, mode, alt) : null, this.world, env);
       const e = this.crashed ? null : race.update(DT, q.p); if (e) this.raceEvent(e);
-      if (q.p[1] < WATER + 0.02 && this.terrain.height(q.p[0], q.p[2]) < WATER) { this.crash(4); q.v[0] *= 0.99; q.v[2] *= 0.99; q.v[1] = q.v[1] * 0.97 + 0.004; }
+      if (MAP.id === 'valley' && q.p[1] < WATER + 0.02 && this.terrain.height(q.p[0], q.p[2]) < WATER) { this.crash(4); q.v[0] *= 0.99; q.v[2] *= 0.99; q.v[1] = q.v[1] * 0.97 + 0.004; }
     }
-    if (q.impact > 0.8 && !this.crashed) { if (settings.damage && q.impact > 7.5) this.crash(q.impact); else { const now = performance.now(); if (now - (this.hitAt || 0) > 120) { this.hitAt = now; this.audio.hit(q.impact * 0.5); } } }
+    if (q.impact > 0.8 && !this.crashed) { if (settings.damage && !settings.calm && q.impact > 7.5) this.crash(q.impact); else { const now = performance.now(); if (now - (this.hitAt || 0) > 120) { this.hitAt = now; this.audio.hit(q.impact * 0.5); } } }
     this.flip = q.touching && q.r[4] < 0.35 ? this.flip + dt : 0; if (this.flip > 1.2) this.crash(1);
     if (this.armed) this.flown += dt;
     if (this.crashed) { this.crashT += dt; if (settings.respawn && this.crashT > 2) this.reset(); }
@@ -217,17 +258,23 @@ export class Sim {
   // ---------- view ----------
   placeMenuCamera(dt) {
     this.menuT += dt * 0.07; const p = this.quad.p, a = this.loc.spawn.yaw + 0.55 + Math.sin(this.menuT) * 0.55, c = this.camera, asp = c.aspect, r = asp < 1 ? 0.82 : 0.62;
-    const f = this.loc.id === 'summit' ? Math.PI : 0; const x = p[0] + Math.sin(a) * r, z = p[2] + Math.cos(a) * r;
+    const x = p[0] + Math.sin(a) * r, z = p[2] + Math.cos(a) * r;
     c.position.set(x, p[1] + 0.19 + 0.03 * Math.sin(this.menuT * 1.7), z); c.fov = 46; c.near = 0.04; c.updateProjectionMatrix(); c.lookAt(p[0], p[1] + 0.055, p[2]);
     // Slide the subject right of the menu column
     if (asp > 1) c.rotateY(0.27); else c.rotateX(-0.2);
+  }
+  /** Calm cruise: the camera glides after the quad, and most of the sway and roll is taken out. */
+  steady(q, dt) {
+    if (!settings.calm) { this.glide = null; return q; }
+    const g = (this.glide ||= q.clone()), e = (this._e ||= new THREE.Euler()), t = (this._t ||= new THREE.Quaternion()); if (this.cut > 0) g.copy(q);
+    e.setFromQuaternion(q, 'YXZ'); if (this.mode !== 'acro') { e.x *= 0.45; e.z *= 0.55; } t.setFromEuler(e); return g.slerp(t, 1 - Math.exp(-dt * 5.5));
   }
   placeCamera(dt) {
     const c = this.camera, q = this.quad, v = settings.camera, d = this.drone.group; c.near = v === 'ground' ? 0.3 : 0.08;
     const R = this._q ||= new THREE.Quaternion(), V = this._v ||= new THREE.Vector3();
     if (v === 'fpv') {
-      c.fov = settings.fov; c.quaternion.copy(d.quaternion).multiply(R.setFromAxisAngle(V.set(1, 0, 0), settings.tilt * Math.PI / 180));
-      const k = this.armed ? 0.0005 + q.propwash * 0.004 : 0; c.quaternion.multiply(R.set((Math.random() - 0.5) * k, (Math.random() - 0.5) * k, (Math.random() - 0.5) * k, 1).normalize());
+      c.fov = settings.fov; c.quaternion.copy(this.steady(d.quaternion, dt)).multiply(R.setFromAxisAngle(V.set(1, 0, 0), settings.tilt * Math.PI / 180));
+      const k = this.armed && !settings.calm ? 0.0005 + q.propwash * 0.004 : 0; c.quaternion.multiply(R.set((Math.random() - 0.5) * k, (Math.random() - 0.5) * k, (Math.random() - 0.5) * k, 1).normalize());
       c.position.copy(d.position).add(V.set(0, 0.03, -0.085).applyQuaternion(d.quaternion));
     } else if (v === 'chase') {
       c.fov = 68; const yaw = Math.atan2(q.r[2], q.r[8]), sp = Math.hypot(...q.v);
@@ -241,6 +288,7 @@ export class Sim {
   }
 
   frame(now) {
+    if (this.busy) { this.last = now; return; }
     const raw = Math.max(0, (now - this.last) / 1000), dt = Math.min(raw, 0.1); this.last = now; TIME.value += dt; ATM.aSky.value[1] = TIME.value;
     this.input.poll(dt); if (this.state === 'fly') this.simulate(dt);
     const q = this.quad, d = this.drone; d.group.position.set(...q.p); d.group.quaternion.set(...q.q);
@@ -262,16 +310,19 @@ export class Sim {
     if (gm.visible) { const lt = this.race.lapTime; if (!this.gi || G[this.gi]?.[0] > lt) this.gi = 0; while (this.gi < G.length - 2 && G[this.gi + 1][0] < lt) this.gi++; const a = G[this.gi], b = G[this.gi + 1] || a, k = clamp((lt - a[0]) / ((b[0] - a[0]) || 1)); gm.position.set(a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k); (this._a ||= new THREE.Quaternion()).set(...a.slice(4)).normalize(); gm.quaternion.set(...b.slice(4)).normalize().slerp(this._a, 1 - k); this.ghostModel.update(dt, 1800); if (gm.position.distanceTo(cam.position) < 0.8) gm.visible = false; }
 
     // World follows the camera
-    const cp = cam.position; this.sky.mesh.position.copy(cp); this.ground.update(cp, this.q.detail); this.forest.update(cp, this.q.trees); this.grass?.update(cp, cp.y - this.terrain.height(cp.x, cp.z)); this.structs.update(dt); this.gatesView.update(this.race.done ? -1 : this.race.next, TIME.value, this.night);
+    const cp = cam.position; this.sky.mesh.position.copy(cp); this.ground.update(cp, this.q.detail); this.forest.update(cp, this.q.trees); this.grass?.update(cp, cp.y - this.terrain.height(cp.x, cp.z)); this.structs.update(dt); this.townView?.update(dt, this.renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)) / 4, cp); this.gatesView.update(this.race.done ? -1 : this.race.next, TIME.value, this.night);
     const menu = !flying; this.fill.intensity = menu ? (this.night ? 0.3 : 0.55) : 0; if (menu) this.fill.position.set(cp.x, cp.y + 0.35, cp.z); const f = (this._f ||= new THREE.Vector3()); cam.getWorldDirection(f); const e = menu ? 14 : this.shadowR, S = this.sun.shadow.camera; if (S.right !== e) { S.left = S.bottom = -e; S.right = S.top = e; S.updateProjectionMatrix(); }
     f.y = 0; f.normalize().multiplyScalar(menu ? 1 : e * 0.6).add(cp); const tx = 2 * e / this.sun.shadow.mapSize.x * 8; f.set(Math.round(f.x / tx) * tx, Math.round(f.y / tx) * tx, Math.round(f.z / tx) * tx);
     this.sun.target.position.copy(f); this.sun.position.copy(f).addScaledVector(this.sky.sunDir, 350);
 
-    if (this.state === 'fly') { const a = Math.hypot(...q.v); this.audio.update(q, settings.camera === 'ground' ? 0 : a, this.fc.throttle, true); this.osd.update(dt); }
+    if (this.state === 'fly') { const a = Math.hypot(...q.v); this.audio.update(q, settings.camera === 'ground' ? 0 : a, this.fc.throttle, true, settings.calm); this.osd.update(dt); }
+    this.audio.ambience(this.state === 'fly' && settings.calm, dt, this.night || LIT.value > 0.5);
     this.ui.tick(dt);
     this.fade = Math.max(0, this.fade - dt * 3.5);
     const home = this.loc.spawn, range = Math.hypot(q.p[0] - home.x, q.p[2] - home.z), an = fpv ? settings.analog : 0;
     this.renderer.info.reset();
+    // Modest graphics chips redraw shadows every other frame
+    const sm = this.renderer.shadowMap; sm.autoUpdate = this.q.shadow > 1024 || menu; if (!sm.autoUpdate && ((this.odd = !this.odd) || this.cut > 0)) sm.needsUpdate = true;
     this.post.render(dt, { cut: this.cut-- > 0 || menu, blur: fpv ? settings.blur : settings.blur * 0.4, lens: fpv ? 0.16 : 0, analog: an, noise: an ? clamp(smoothstep(350, 1700, range) * 0.75 + (this.crashed ? 0.35 : 0) + smoothstep(40, 130, this.edge ?? -1) + 0.03) : 0, fade: this.fade });
     this.cut = Math.max(this.cut, 0); this.pace(raw);
   }
