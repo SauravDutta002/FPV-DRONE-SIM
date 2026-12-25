@@ -3,6 +3,6 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5173, proxy: { '/ws': { target: 'ws://localhost:8787', ws: true } } },
+  server: { port: 5173, proxy: { '/beat': 'http://localhost:8787', '/admin': 'http://localhost:8787', '/ws': { target: 'ws://localhost:8787', ws: true } } },
   build: { target: 'es2022', chunkSizeWarningLimit: 1200 },
 });

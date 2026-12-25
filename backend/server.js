@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
+import { caller, createAdmin, readBody } from './admin.js';
+import { Presence } from './presence.js';
 
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../frontend/dist');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
@@ -32,13 +34,22 @@ export function originCheck(list = '') {
   };
 }
 
-export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60000 } = {}) {
-  const rooms = new Map(), allowed = originCheck(origins);
+export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60000, db = null, password = null } = {}) {
+  const rooms = new Map(), allowed = originCheck(origins), presence = new Presence({ places: LOCATIONS, cleanName, db });
+  const admin = createAdmin({ password, history: async (days) => (db ? db.history(days) : {}), live: () => ({ players: presence.list(), saving: !!db && !presence.failed, problem: presence.failed ? 'the database did not answer' : null, rooms: [...rooms.values()].map((r) => ({ code: r.code, place: r.location, time: r.time, opened: r.log.opened, pilots: r.pilots.map((p) => ({ id: p.id, name: p.name, host: p.id === r.host, joined: p.joined })) })) }) });
+  // Beats per address per minute, so nobody can flood the list
+  const beats = new Map(); setInterval(() => beats.clear(), 60000).unref();
 
   const server = http.createServer(async (req, res) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
     let p;
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
+    if (p === '/beat' && req.method === 'POST') {
+      const ip = caller(req), n = (beats.get(ip) || 0) + 1; beats.set(ip, n); if (n > 90 || !allowed(req.headers.origin, req.headers.host)) { res.writeHead(n > 90 ? 429 : 403).end(); return; }
+      let ok = false; try { ok = presence.beat(await readBody(req, 600)); } catch { /* not ours */ }
+      if (!res.destroyed) res.writeHead(ok ? 204 : 400, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end(); return;
+    }
+    try { if (admin && await admin(req, res, p)) return; } catch (e) { console.error('admin', e.message); if (!res.headersSent) res.writeHead(500); res.end(); return; }
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
     if (p === '/health') { res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
     const file = path.resolve(DIST, '.' + (p === '/' ? '/index.html' : p));
     if (file !== DIST && !file.startsWith(DIST + path.sep)) { res.writeHead(403).end(); return; }
@@ -67,8 +78,9 @@ export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60
     me.room = null;
     room.pilots = room.pilots.filter((p) => p !== me);
     // An empty room waits a minute, so a pilot who only lost the connection can come back to it
-    if (!room.pilots.length) { room.closing = setTimeout(() => rooms.delete(room.code), grace); room.closing.unref(); return; }
+    if (!room.pilots.length) { room.closing = setTimeout(() => { rooms.delete(room.code); presence.roomClosed(room); }, grace); room.closing.unref(); return; }
     if (room.host === me.id) room.host = room.pilots[0].id;
+    presence.roomChanged(room);
     cast(room, roster(room));
   }
 
@@ -77,9 +89,10 @@ export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60
     clearTimeout(room.closing);
     const used = new Set(room.pilots.map((p) => p.id));
     me.id = [0, 1, 2, 3].find((i) => !used.has(i));    // doubles as grid slot and colour
-    me.name = cleanName(name); me.room = room;
+    me.name = cleanName(name); me.room = room; me.joined = Date.now();
     room.pilots.push(me);
     if (room.pilots.length === 1) room.host = me.id;
+    presence.roomChanged(room);
     send(me.ws, { type: 'joined', id: me.id, code: room.code });
     cast(room, roster(room));
   }
@@ -89,7 +102,7 @@ export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60
       let code;
       do code = Array.from({ length: 5 }, () => ALPHABET[randomInt(ALPHABET.length)]).join(''); while (rooms.has(code));
       const room = { code, pilots: [], host: 0, location: LOCATIONS.has(m.location) ? m.location : 'summit', time: TIMES.has(m.time) ? m.time : 'golden' };
-      rooms.set(code, room);
+      rooms.set(code, room); presence.roomOpened(room);
       enter(me, room, m.name);
     },
     join(me, m) {
@@ -105,6 +118,7 @@ export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60
       if (!r || r.host !== me.id) return;
       if (LOCATIONS.has(m.location)) r.location = m.location;
       if (TIMES.has(m.time)) r.time = m.time;
+      presence.roomChanged(r);
       cast(r, roster(r));
     },
     race(me) { if (me.room && me.room.host === me.id) cast(me.room, { type: 'race', delay: 4000 }); },
@@ -146,15 +160,19 @@ export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60
     // Loading a town can keep a slow phone busy for a while: give it about a minute before letting go
     for (const ws of wss.clients) { if (++ws.missed > 4) { ws.terminate(); continue; } ws.ping(); }
   }, 15000);
-  beat.unref(); server.on('close', () => clearInterval(beat));
-  return { server, wss, rooms };
+  beat.unref(); server.on('close', () => { clearInterval(beat); presence.stop(); });
+  return { server, wss, rooms, presence };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const port = Number(process.env.PORT) || 8787;
-  const { server, wss } = createServer();
+  // Secrets: backend/.env on this computer, environment variables on the host. Never in the repository.
+  try { process.loadEnvFile(path.join(path.dirname(fileURLToPath(import.meta.url)), '.env')); } catch { /* none here */ }
+  const port = Number(process.env.PORT) || 8787, password = process.env.ADMIN_PASSWORD || null;
+  // The game runs without the database: a failure here only means history is not kept
+  let db = null; if (process.env.DATABASE_URL) try { const { openDb } = await import('./db.js'); db = await openDb(process.env.DATABASE_URL); } catch (e) { console.error('Database not available:', e.message); }
+  const { server, wss, presence } = createServer({ db, password }); console.log(`Admin panel ${password ? 'on at /admin' : 'off (no ADMIN_PASSWORD)'}, history ${db ? 'on' : 'off'}`);
   // Hosts send SIGTERM on every deploy: tell pilots, then exit
-  process.on('SIGTERM', () => { for (const c of wss.clients) c.close(1012, 'restarting'); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
+  process.on('SIGTERM', () => { for (const c of wss.clients) c.close(1012, 'restarting'); presence.flush().finally(() => server.close(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); });
   server.listen(port, () => {
     console.log(`Kestrel FPV server\n  this computer   http://localhost:${port}`);
     for (const l of Object.values(networkInterfaces()).flat()) if (l.family === 'IPv4' && !l.internal) console.log(`  same network    http://${l.address}:${port}`);

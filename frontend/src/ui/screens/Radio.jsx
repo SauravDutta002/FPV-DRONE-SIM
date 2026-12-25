@@ -4,7 +4,7 @@ import { Check, LiveSticks, Page, Segments, Slider } from '../parts.jsx';
 import { ui, useFrame, useUI } from '../store.js';
 
 function Connect() {
-  return <Page title="Transmitter"><div className="cols">
+  return <Page><div className="cols">
     <section><h3>Connect it</h3><ol className="steps">
       <li>Turn the transmitter on and plug it in by USB. A phone needs a USB OTG adapter, and works best with Chrome on Android.</li>
       <li>When the radio asks, choose <b>USB Joystick (HID)</b>. This works on EdgeTX, OpenTX and most radios with a simulator mode.</li>
@@ -35,7 +35,7 @@ export default function Radio() {
   const { app: { input }, wiz } = useUI(), { pad, cfg } = input;
   if (!pad) return <Connect />;
   const pads = input.list();
-  return <Page title="Transmitter"><div className="cols">
+  return <Page><div className="cols">
     <section>
       <h3>{input.name}</h3>
       {pads.length > 1 && <Segments label="Controller" options={pads.map((p) => [p.index, p.id.split('(')[0]])} value={pad.index} onChange={(i) => input.use(i)} />}

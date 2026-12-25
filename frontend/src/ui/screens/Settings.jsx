@@ -1,4 +1,5 @@
 import { settings } from '../../settings.js';
+import { PATTERNS } from '../../render/lights.js';
 import { Check, Page, Segments, Slider } from '../parts.jsx';
 import { ui, useUI } from '../store.js';
 import { TOUCH } from '../../input/touch.js';
@@ -8,7 +9,7 @@ const Toggle = ({ k, ...rest }) => <Check {...rest} value={settings[k]} onChange
 
 export function Settings() {
   const { app } = useUI();
-  return <Page title="Settings"><div className="cols">
+  return <Page><div className="cols">
     <section>
       <h3>Camera</h3>
       <Segments label="Camera" options={[['fpv', 'FPV'], ['chase', 'Chase'], ['ground', 'Line of sight']]} value={settings.camera} onChange={(v) => ui.set('camera', v)} />
@@ -16,6 +17,9 @@ export function Settings() {
       <Range k="fov" label="Field of view" min={60} max={110} step={1} unit="°" />
       <Range k="blur" label="Motion blur" min={0} max={1} step={0.1} />
       <Range k="analog" label="Analog video look" min={0} max={1} step={0.1} />
+      <h3>Drone lights</h3>
+      <Segments label="Drone lights" options={PATTERNS} value={settings.led} onChange={(v) => ui.set('led', v)} />
+      <Toggle k="headlight" label="Headlight at night" />
       <h3>Sound</h3>
       <Range k="volume" label="Volume" min={0} max={1} step={0.05} />
     </section>
@@ -32,13 +36,13 @@ export function Settings() {
       {settings.quality === 'auto' && <p className="note">Auto picked {app.quality === 'mobile' ? 'a lighter setting for phones and tablets' : `${app.quality} for this graphics card`}.</p>}
       <Toggle k="scaleAuto" label="Lower resolution to keep 60 fps" />
     </section>
-  </div></Page>;
+  </div><p className="note">To see how many people play, this site counts visits: pilot name, place, type of device, and rooms joined. It does not store your address or location.</p></Page>;
 }
 
-const KEYS = [['W S', 'Climb and descend'], ['A D', 'Yaw left and right'], ['↑ ↓', 'Pitch forward and back'], ['← →', 'Roll left and right'], ['Space', 'Arm or disarm'], ['R', 'Reset to the pad'], ['C', 'Change camera'], ['M', 'Change flight mode'], ['H', 'Hide the display'], ['Esc', 'Pause']];
+const KEYS = [['W S', 'Climb and descend'], ['A D', 'Yaw left and right'], ['↑ ↓', 'Pitch forward and back'], ['← →', 'Roll left and right'], ['Space', 'Arm or disarm'], ['R', 'Reset to the pad'], ['C', 'Change camera'], ['M', 'Change flight mode'], ['F', 'Follow a friend, or take back control'], ['L', 'Change drone lights'], ['H', 'Hide the display'], ['Esc', 'Pause']];
 
 export function Help() {
-  return <Page title="Controls"><div className="cols">
+  return <Page><div className="cols">
     {TOUCH ? <section><h3>On-screen sticks</h3><dl>
       <dt>Left thumb</dt><dd>Up and down to climb and descend, sideways to turn.</dd>
       <dt>Right thumb</dt><dd>Moves the drone: forward, back, left and right.</dd>
@@ -49,6 +53,7 @@ export function Help() {
       <dt>Angle</dt><dd>Sticks set the tilt. Let go and it levels itself. Start here if you are new.</dd>
       <dt>Horizon</dt><dd>Self-levels near centre, flips at full stick.</dd>
       <dt>Acro</dt><dd>Sticks set the rate of turn and nothing levels itself. This is how FPV pilots fly.</dd>
+      <dt>Follow</dt><dd>In a room, press Follow and a friend’s name. Your drone flies itself behind theirs until you move a stick.</dd>
     </dl><p className="note">On the keyboard and on console controllers, Angle and Horizon also hold altitude when you let go of the throttle.</p></section>
   </div></Page>;
 }

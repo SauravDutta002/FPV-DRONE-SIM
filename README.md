@@ -39,7 +39,7 @@ Both towns are 5.2 km square. Terrain, roads, railway, tree cover, and the posit
 
 1. Plug the radio in by USB and choose **USB Joystick (HID)** on its screen.
 2. Click the page and move a stick.
-3. Open **Transmitter**, press **Calibrate**, then assign an arm switch.
+3. Open **Settings > Transmitter**, press **Calibrate**, then assign an arm switch.
 
 Calibration is stored in the browser, separately for each radio.
 
@@ -80,6 +80,21 @@ The game goes on Vercel and the room server on Render. Both read from the same G
 In Render, set `ALLOWED_ORIGINS` to your Vercel address, for example `https://kestrel.vercel.app`. Only that site can then open rooms. Separate several addresses with commas. `*` stands for part of a name, as in `https://kestrel-*.vercel.app`.
 
 Render's free plan sleeps when nobody is using it, so the first room after a quiet spell can take about a minute. The game wakes it when you open **Fly with friends**. Rooms live in memory: run a single instance, and expect a restart to close open rooms.
+
+## Follow a friend, and drone lights
+
+In a room, press **Follow** and a friend's name, or **F**. Your drone flies itself behind theirs, along the path they took, until you move a stick. **L** changes the LED pattern: steady, pulse, strobe, chase, rainbow or off. At night a headlight comes on. Both are also under **Settings**.
+
+## Admin panel
+
+The room server has a private page at `/admin`, for example `https://your-server.onrender.com/admin`. It shows who is playing now, open rooms with their pilots, and the history of visits, places and rooms.
+
+It needs two environment variables on the server, and is switched off without the first:
+
+- `ADMIN_PASSWORD`: at least 12 characters.
+- `DATABASE_URL`: a Postgres address, for the history.
+
+On your own computer, put them in `backend/.env`, which Git ignores. `backend/.env.example` shows the format. Changing the password signs everyone out.
 
 ## Changing the world
 

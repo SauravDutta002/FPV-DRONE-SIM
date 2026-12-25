@@ -20,13 +20,16 @@ import { Net, PILOT_COLORS } from '../net/net.js';
 import { Audio } from '../audio.js';
 import { settings, save } from '../settings.js';
 import { clamp, smoothstep } from '../core/math.js';
+import { Follow } from './follow.js';
+import { PATTERNS } from '../render/lights.js';
 import { Pacer } from '../core/pacer.js';
+import { startPresence } from '../net/presence.js';
 import { countLoss, losses, saveResume, takeResume } from '../core/resume.js';
 import { ui } from '../ui/store.js';
 import { TOUCH, fullscreen, stayAwake } from '../input/touch.js';
 import { OSD } from '../ui/osd.js';
 
-const DT = 0.001;
+const REST = { roll: 0, pitch: 0, yaw: 0 }, DT = 0.001, PAGES = new Set(['settings', 'radio', 'tune', 'help', 'join']);
 const QUALITY = {
   low: { dpr: 0.8, samples: 0, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 40, detail: 0.5 },
   mobile: { dpr: 1.3, samples: 2, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 34, detail: 0.5 },
@@ -54,17 +57,18 @@ export class Sim {
     this.noise = makeNoise(); this.shade = new Shade(); shareTextures(this.noise, this.shade.tex); this.scans = await loadScans(['low', 'mobile'].includes(this.quality));
     await this.buildWorld(this.loc.map, await first, 0.3);
     this.gatesView = new Gates(); this.scene.add(this.gatesView.group);
-    this.sun = new THREE.DirectionalLight(0xffffff, 3); this.sun.castShadow = true; this.fill = new THREE.PointLight(0xfff0dd, 0, 4, 1.6); this.scene.add(this.sun, this.sun.target, this.fill);
+    this.sun = new THREE.DirectionalLight(0xffffff, 3); this.sun.castShadow = true; this.scene.add(this.sun, this.sun.target);
+    this.head = new THREE.SpotLight(0xfff2dd, 0, 95, 0.62, 0.75, 1.25); this.head.visible = false; this.scene.add(this.head, this.head.target);
     this.sky = new Sky(this.noise, this.shade); this.scene.add(this.sky.mesh);
     await step('Building your quad', 0.82);
     await document.fonts.load('800 40px "Archivo Variable"').catch(() => {});
-    this.drone = new DroneModel(PILOT_COLORS[0]); this.scene.add(this.drone.group);
-    this.ghostModel = new DroneModel('#dfe9e6'); this.ghostModel.group.traverse((o) => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity *= 0.3; o.material.depthWrite = false; o.castShadow = false; } }); this.ghostModel.group.visible = false; this.scene.add(this.ghostModel.group);
+    this.drone = new DroneModel(PILOT_COLORS[0]); this.scene.add(this.drone.group, this.drone.lights.trail);
+    this.ghostModel = new DroneModel('#dfe9e6'); this.ghostModel.lights.pattern = 'off'; this.ghostModel.lights.group.visible = false; this.ghostModel.group.traverse((o) => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity *= 0.3; o.material.depthWrite = false; o.castShadow = false; } }); this.ghostModel.group.visible = false; this.scene.add(this.ghostModel.group);
     this.post = new Post(r, this.scene, this.camera);
 
     this.quad = new Quad(); this.fc = new FlightController(); this.input = new Input(); this.net = new Net(); this.audio = new Audio(); this.audio.vol = settings.volume;
-    this.remotes = new Map(); this.env = { wind: [0, 0, 0], gust: 0, infiniteBattery: false };
-    this.state = 'menu'; this.armed = false; this.crashed = false; this.acc = 0; this.camPos = new THREE.Vector3(); this.menuT = 0.6; this.pacer = new Pacer(); this.lock = 0; this.fade = 0; this.board = new Map();
+    this.remotes = new Map(); this.trails = new Map(); this.following = null; this.env = { wind: [0, 0, 0], gust: 0, infiniteBattery: false };
+    this.state = 'menu'; this.armed = false; this.crashed = false; this.acc = 0; this.camPos = new THREE.Vector3(); this.menuT = 0; this.pacer = new Pacer(); this.lock = 0; this.fade = 0; this.board = new Map();
     this.osd = new OSD(osd, this); this.ui = ui; ui.app = this;
     if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) { window.app = this; this.marks = marks; }
     this.applyTune(); this.applyQuality(); this.light(settings.time, await this.sky.load(settings.time)); this.place(this.loc);
@@ -73,7 +77,7 @@ export class Sim {
     this.placeMenuCamera(0); await this.precompile();
     this.last = performance.now(); r.setAnimationLoop((t) => this.tick(t));
     await step('Ready', 1); ui.loaded();
-    const code = new URLSearchParams(location.search).get('room'), back = takeResume(); this.ready = true;
+    const code = new URLSearchParams(location.search).get('room'), back = takeResume(); this.ready = true; startPresence(this, ui.server);
     if (back) this.resumeFrom(back); else if (code) ui.invite(code); else ui.show('home');
   }
 
@@ -117,7 +121,7 @@ export class Sim {
     const night = id === 'night', t = await this.sky.load(id);
     if (night !== this.night) {
       // Floodlights change every lit shader: compile that variant first, then switch without a stall
-      this.structs.setNight(night); const p = this.precompile(); this.structs.setNight(this.night); this.ui.toast('Changing the light'); await p;
+      this.dusk(night); const p = this.precompile(); this.dusk(this.night); this.ui.toast('Changing the light'); await p;
     }
     if (settings.time === id) this.light(id, t); else t.dispose();
   }
@@ -171,12 +175,19 @@ export class Sim {
     if (q.grass) { this.grass = new Grass(this.ground, this.noise, this.scans, q.grass, q.radius); this.scene.add(this.grass.mesh); }
     CUT.value = q.samples ? 0.02 : 0.5; this.post.configure(q); this.resize();
   }
+  get ledIndex() { return Math.max(0, PATTERNS.findIndex((p) => p[0] === settings.led)); }
+  /** Pixels covered by one metre at one metre, for point lights. */
+  get lens() { return this.renderer.domElement.height / (2 * Math.tan(this.camera.fov * Math.PI / 360)); }
+  /** 0 in daylight, 1 at night. */
+  get dark() { return Math.max(LIT.value, this.shown === 'overcast' ? 0.25 : 0); }
   resize() { const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, this.q.dpr) * (this.q.dpr < 1 ? this.q.dpr : 1) * this.pacer.scale; this.renderer.setPixelRatio(d); this.renderer.setSize(w, h, false); this.post.size(w, h, d); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   applyTune() { this.fc.pids = settings.pids; this.fc.rates = settings.rates; }
   /** Build shader programs off the main thread, for the same target the composer renders to. */
   precompile() { const r = this.renderer; r.setRenderTarget(this.post.main.target); const p = r.compileAsync(this.scene, this.camera).catch(() => {}); r.setRenderTarget(null); return Promise.race([p, new Promise((k) => setTimeout(k, 20000))]); }
   setTime(id) { settings.time = id; return this.sync(); }
-  light(id, clouds) { const p = PRESETS[id]; this.shown = id; this.sky.apply(p, clouds, this.scene, this.renderer, this.sun); this.night = id === 'night'; this.structs.setNight(this.night); if (this.town) this.structs.mats.glass.emissiveIntensity = LIT.value * 1.5; this.post.bloom.strength = this.night ? 0.42 : p.band ? 0.34 : 0.2; this.post.bloom.threshold = this.night ? 0.95 : 1.25; }
+  /** Lights that only exist at night: floodlights and the drone's own headlight. */
+  dusk(on) { this.structs.setNight(on); this.head.visible = on; }
+  light(id, clouds) { const p = PRESETS[id]; this.shown = id; this.sky.apply(p, clouds, this.scene, this.renderer, this.sun); this.night = id === 'night'; this.dusk(this.night); if (this.town) this.structs.mats.glass.emissiveIntensity = LIT.value * 1.5; this.post.bloom.strength = this.night ? 0.42 : p.band ? 0.34 : 0.2; this.post.bloom.threshold = this.night ? 0.95 : 1.25; }
   /** Same map: instant. Another map: loads it first. */
   async setLocation(id) {
     const l = (this.want = LOCATIONS.find((x) => x.id === id) || LOCATIONS[0]);
@@ -216,7 +227,7 @@ export class Sim {
   fly() { if (this.busy) return; fullscreen(); stayAwake(true); this.audio.start(); this.audio.setVolume(settings.volume); this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.osd.show(true); this.respawn(); save(); }
   pause() { if (this.state !== 'fly') return; stayAwake(false); this.state = 'pause'; this.input.capture = false; this.audio.update(this.quad, 0, 0, false); this.ui.show('pause'); }
   resume() { fullscreen(); stayAwake(true); this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.last = performance.now(); }
-  toMenu() { stayAwake(false); this.state = 'menu'; this.input.capture = false; this.osd.show(false); this.audio.update(this.quad, 0, 0, false); this.respawn(true); this.lock = 0; this.ui.show(this.net.online ? 'room' : 'home'); }
+  toMenu() { this.following = null; stayAwake(false); this.state = 'menu'; this.input.capture = false; this.osd.show(false); this.audio.update(this.quad, 0, 0, false); this.respawn(true); this.lock = 0; this.ui.show(this.net.online ? 'room' : 'home'); }
 
   bind() {
     addEventListener('resize', () => { this.resized = true; });
@@ -226,7 +237,7 @@ export class Sim {
     this.input.addEventListener('key', ({ detail: k }) => {
       if (k === 'Escape') { if (this.state === 'fly') this.pause(); else if (this.state === 'pause' && this.ui.name === 'pause') this.resume(); else this.ui.back(); return; }
       if (this.state !== 'fly') return;
-      if (k === 'KeyR') this.reset(); if (k === 'KeyC') this.nextCamera(); if (k === 'KeyM') this.nextMode(); if (k === 'Space') { this.manual = this.armed; this.arm(!this.armed); } if (k === 'KeyH') this.osd.toggle();
+      if (k === 'KeyR') this.reset(); if (k === 'KeyC') this.nextCamera(); if (k === 'KeyM') this.nextMode(); if (k === 'Space') { this.manual = this.armed; this.arm(!this.armed); } if (k === 'KeyH') this.osd.toggle(); if (k === 'KeyF') this.cycleFollow(); if (k === 'KeyL') this.nextLed();
     });
     this.input.addEventListener('switch', ({ detail: d }) => {
       if (this.state !== 'fly') return;
@@ -248,7 +259,18 @@ export class Sim {
     n.addEventListener('lap', ({ detail: m }) => { const e = this.board.get(m.id) || { laps: 0, best: Infinity, total: null }; e.laps = m.lap; e.best = Math.min(e.best, m.time); e.total = m.total; this.board.set(m.id, e); this.ui.touch(); });
   }
   ctxResume() { if (this.audio.ctx?.state === 'suspended') this.audio.ctx.resume(); }
-  dropRemote(id) { const r = this.remotes.get(id); if (!r) return; this.scene.remove(r.group); r.dispose(); this.remotes.delete(id); this.audio.drop(id); this.osd.dropTag(id); }
+  dropRemote(id) { this.trails.delete(id); if (this.following === id) this.stopFollow('They left. You have control'); const r = this.remotes.get(id); if (!r) return; this.scene.remove(r.group); r.dispose(); this.remotes.delete(id); this.audio.drop(id); this.osd.dropTag(id); }
+  // ---------- following a friend ----------
+  startFollow(id) {
+    if (!this.remotes.has(id) || this.lock > 0) return; const sw = this.input.cfg?.arm && this.radio && !this.input.cfg.arm.toggle;
+    if (!this.armed) { if (this.crashed || (sw && this.input.prev.arm !== 1)) { this.ui.toast(this.crashed ? 'Wait until you are back on the pad' : 'Flip your arm switch on first'); return; } this.fc.reset(); this.armed = true; this.manual = false; }
+    this.following = id; this.trails.get(id).joined = false; this.hands = { ...this.input.sticks }; this.grace = 0.6; this.ui.toast(`Following ${this.net.room.pilots.find((p) => p.id === id)?.name || 'pilot'}. Move a stick to take over`); this.ui.touch();
+  }
+  stopFollow(why = 'You have control') { if (this.following === null) return; this.following = null; this.gimbal = null; this.ui.toast(why); this.ui.touch(); }
+  /** F: follow the nearest pilot, then the next, then nobody. */
+  cycleFollow() { const ids = [...this.remotes].sort((a, b) => (a[1].dist ?? 1e9) - (b[1].dist ?? 1e9)).map((e) => e[0]).sort((a, b) => (this.following === null ? 0 : a - b)); if (!ids.length) { this.ui.toast('Follow works when a friend is flying in your room'); return; } const k = this.following === null ? 0 : ids.indexOf(this.following) + 1; if (k >= ids.length) this.stopFollow(); else this.startFollow(ids[k]); }
+  nextLed() { const i = PATTERNS.findIndex((p) => p[0] === settings.led), n = PATTERNS[(i + 1) % PATTERNS.length]; settings.led = n[0]; save(); this.ui.toast('Lights: ' + n[1]); }
+
   reset() { if (this.lock > 0) return; this.manual = false; this.respawn(); }
   nextCamera() { const l = ['fpv', 'chase', 'ground']; settings.camera = l[(l.indexOf(settings.camera) + 1) % 3]; this.cut = 2; this.chase = null; save(); this.ui.toast({ fpv: 'FPV camera', chase: 'Chase camera', ground: 'Line of sight' }[settings.camera]); }
   nextMode() { const l = ['angle', 'horizon', 'acro']; this.mode = l[(l.indexOf(this.mode) + 1) % 3]; }
@@ -258,15 +280,20 @@ export class Sim {
     env.wind[0] = W * 0.8; env.wind[2] = W * 0.55; env.gust = W * 0.35; env.infiniteBattery = settings.infinite;
     this.noArm -= dt;
     if (this.lock > 0) { this.lock -= dt; const n = Math.ceil(this.lock); if (n < this.lit && n <= 3) { this.lit = n; this.audio.beep(n > 0 ? 880 : 1760, n > 0 ? 0.12 : 0.45, 0.2); } if (this.lock <= 0) this.goT = 1; }
+    // Following: any clear stick movement hands control back
+    let auto = false; if (this.following !== null) {
+      const h = this.spring ? REST : this.hands, m = Math.max(Math.abs(s.roll - h.roll), Math.abs(s.pitch - h.pitch), Math.abs(s.yaw - h.yaw), this.spring ? Math.abs(s.throttle - 0.5) * 1.6 : 0), lead = this.remotes.get(this.following);
+      this.grace -= dt; if ((m > 0.3 && this.grace < 0) || this.lock > 0) this.stopFollow(this.lock > 0 ? 'Race starting. You have control' : undefined); else if (lead && this.armed && !this.crashed) { auto = true; Object.assign(s, this.trails.get(this.following).steer(q, lead.state)); }
+    }
     // Without an arm switch the quad arms itself once the throttle has been low for a moment
     const sw = input.cfg?.arm && this.radio, ready = this.spring || s.throttle < 0.04;
     this.low = ready ? this.low + dt : 0;
     if (!this.armed && !this.crashed && this.lock <= 0) {
       if (sw && !input.cfg.arm.toggle) { if (input.prev.arm === 1 && ready) this.arm(true); } else if (!this.manual && this.low > 0.4) this.arm(true);
     }
-    if (this.spring && !this.assist) s.throttle = s.throttle < 0.5 ? s.throttle * 0.4 : 0.2 + (s.throttle - 0.5) * 1.6;
+    if (!auto && this.spring && !this.assist) s.throttle = s.throttle < 0.5 ? s.throttle * 0.4 : 0.2 + (s.throttle - 0.5) * 1.6;
     this.acc = Math.min(this.acc + dt, 0.06);
-    q.impact = 0; const mode = this.mode, alt = this.assist, dead = q.soc <= 0;
+    q.impact = 0; const mode = auto ? 'angle' : this.mode, alt = auto || this.assist, dead = q.soc <= 0;
     while (this.acc >= DT) {
       this.acc -= DT;
       q.step(DT, this.armed && !dead ? fc.update(DT, s, q, mode, alt) : null, this.world, env);
@@ -290,12 +317,11 @@ export class Sim {
   }
 
   // ---------- view ----------
+  /** Behind the menu: a slow drift over the chosen place. */
   placeMenuCamera(dt) {
-    this.menuT += dt * 0.07; const p = this.quad.p, a = this.loc.spawn.yaw + 0.55 + Math.sin(this.menuT) * 0.55, c = this.camera, asp = c.aspect, r = asp < 1 ? 0.82 : 0.62;
-    const x = p[0] + Math.sin(a) * r, z = p[2] + Math.cos(a) * r;
-    c.position.set(x, p[1] + 0.19 + 0.03 * Math.sin(this.menuT * 1.7), z); c.fov = 46; c.near = 0.04; c.updateProjectionMatrix(); c.lookAt(p[0], p[1] + 0.055, p[2]);
-    // Slide the subject right of the menu column
-    if (asp > 1) c.rotateY(0.27); else c.rotateX(-0.2);
+    this.menuT += dt; const [p, l] = this.loc.view, c = this.camera, t = this.menuT * 0.06, d = Math.hypot(l[0] - p[0], l[2] - p[2]), s = Math.sin(t) * Math.min(26, d * 0.09), nx = -(l[2] - p[2]) / d, nz = (l[0] - p[0]) / d;
+    c.position.set(p[0] + nx * s, p[1] + Math.sin(t * 1.7) * d * 0.006, p[2] + nz * s); c.fov = c.aspect < 1 ? 78 : 58; c.near = 0.3; c.updateProjectionMatrix(); c.lookAt(...l);
+    c.rotateX(c.aspect < 1 ? -0.3 : -0.16);   // the menu covers the lower part, so lift the scene above it
   }
   /** Calm cruise: the camera glides after the quad, and most of the sway and roll is taken out. */
   steady(q, dt) {
@@ -307,7 +333,12 @@ export class Sim {
     const c = this.camera, q = this.quad, v = settings.camera, d = this.drone.group; c.near = v === 'ground' ? 0.3 : 0.08;
     const R = this._q ||= new THREE.Quaternion(), V = this._v ||= new THREE.Vector3();
     if (v === 'fpv') {
-      c.fov = settings.fov; c.quaternion.copy(this.steady(d.quaternion, dt)).multiply(R.setFromAxisAngle(V.set(1, 0, 0), settings.tilt * Math.PI / 180));
+      const lead = this.following !== null && !this.crashed && this.remotes.get(this.following); c.fov = lead ? (this.zoom = (this.zoom ?? 74) + (clamp(78 - (lead.dist ?? 8) * 1.7, 38, 74) - (this.zoom ?? 74)) * Math.min(1, dt * 2)) : settings.fov;
+      if (lead) {
+        // While following, the camera turns to keep the leader in the picture, like a gimbal
+        const M = (this._m ||= new THREE.Matrix4()); V.set(...lead.state.p); V.y += 0.1; if (V.distanceTo(d.position) > 0.6) { M.lookAt(d.position, V, c.up); R.setFromRotationMatrix(M); } else R.copy(c.quaternion);
+        this.gimbal = this.gimbal && this.cut <= 0 ? this.gimbal.slerp(R, 1 - Math.exp(-dt * 6)) : R.clone(); c.quaternion.copy(this.gimbal);
+      } else c.quaternion.copy(this.steady(d.quaternion, dt)).multiply(R.setFromAxisAngle(V.set(1, 0, 0), settings.tilt * Math.PI / 180));
       const k = this.armed && !settings.calm ? 0.0005 + q.propwash * 0.004 : 0; c.quaternion.multiply(R.set((Math.random() - 0.5) * k, (Math.random() - 0.5) * k, (Math.random() - 0.5) * k, 1).normalize());
       c.position.copy(d.position).add(V.set(0, 0.03, -0.085).applyQuaternion(d.quaternion));
     } else if (v === 'chase') {
@@ -327,31 +358,39 @@ export class Sim {
   }
   frame(now) {
     if (this.busy) { this.last = now; return; }
+    // A settings page hides the scenery: draw it now and then, so the sticks and calibration stay quick
+    if (this.state !== 'fly' && PAGES.has(this.ui.name) && (this.skipped = (this.skipped || 0) + 1) % 8) {
+      const dt = Math.min(Math.max(0, (now - this.last) / 1000), 0.1); this.last = now; this.input.poll(dt); this.net.update(dt, { p: this.quad.p, q: this.quad.q, v: [0, 0, 0] }, 0, 0); this.ui.tick(dt); return;
+    }
     if (this.resized) { this.resized = false; this.resize(); }
     const raw = Math.max(0, (now - this.last) / 1000), dt = Math.min(raw, 0.1); this.last = now; TIME.value += dt; ATM.aSky.value[1] = TIME.value;
     this.input.poll(dt); if (this.state === 'fly') this.simulate(dt);
     const q = this.quad, d = this.drone; d.group.position.set(...q.p); d.group.quaternion.set(...q.q);
     d.update(dt, (q.m[0] + q.m[1] + q.m[2] + q.m[3]) / 4);
-    const flying = this.state !== 'menu', fpv = flying && settings.camera === 'fpv'; d.group.visible = !fpv;
+    const flying = this.state !== 'menu', fpv = flying && settings.camera === 'fpv'; d.group.visible = flying && !fpv;
     if (flying) this.placeCamera(dt); else this.placeMenuCamera(dt);
 
     // Everyone else
     const cam = this.camera, t = performance.now() / 1000;
     if (this.net.online) for (const [id, tr] of this.net.tracks) {
       const s = tr.sample(t); if (!s || id === this.net.id) continue; let m = this.remotes.get(id);
-      if (!m) { m = new DroneModel(PILOT_COLORS[id % 4]); this.remotes.set(id, m); this.scene.add(m.group); }
+      if (!m) { m = new DroneModel(PILOT_COLORS[id % 4]); this.remotes.set(id, m); this.trails.set(id, new Follow((x, z) => this.terrain.surface(x, z), (x, y, z, r) => { this.world.near(x, y, z); return this.world.contact(x, y, z, r, (this._hit ||= {})); })); m.state = { p: [0, 0, 0], v: [0, 0, 0] }; this.scene.add(m.group, m.lights.trail); this.ui.touch(); }
+      const st = m.state; for (let i = 0; i < 3; i++) { if (dt > 0) st.v[i] += (clamp((s.p[i] - st.p[i]) / dt, -70, 70) - st.v[i]) * Math.min(1, dt * 9); st.p[i] = s.p[i]; } if (!(s.flags & 2)) this.trails.get(id).record(s.p, Math.hypot(...st.v));
+      m.behind = ((s.flags >> 2) & 7) - 1; m.lights.pattern = PATTERNS[(s.flags >> 5) & 7]?.[0] || 'steady';
       m.group.position.set(...s.p); m.group.quaternion.set(...s.q); m.update(dt, s.flags & 1 ? 900 + s.thr * 2200 : 0);
       const dist = m.group.position.distanceTo(cam.position); this.audio.remote(id, dist, ((m.dist ?? dist) - dist) / Math.max(dt, 0.001), s.thr, (s.flags & 1) && this.state === 'fly'); m.dist = dist; m.crashed = !!(s.flags & 2);
-      m.group.scale.setScalar(clamp(dist / 28, 1, 6));   // stay visible at range
+      m.group.scale.setScalar(clamp(dist / 28, 1, 6)); m.lights.update(dt, m.group.position, cam.position, this.lens, this.dark, m.group.scale.x);   // stay visible at range
     }
-    if (this.state !== 'pause') this.net.update(dt, q, this.fc.throttle, (this.armed ? 1 : 0) | (this.crashed ? 2 : 0)); else this.net.update(dt, { p: q.p, q: q.q, v: [0, 0, 0] }, 0, 0);
+    if (this.state !== 'pause') this.net.update(dt, q, this.fc.throttle, (this.armed ? 1 : 0) | (this.crashed ? 2 : 0) | ((this.following ?? -1) + 1) << 2 | this.ledIndex << 5); else this.net.update(dt, { p: q.p, q: q.q, v: [0, 0, 0] }, 0, this.ledIndex << 5);
     const G = this.ghost, gm = this.ghostModel.group; gm.visible = !!(flying && settings.ghost && G?.length && this.race.running && !this.net.online);
     if (gm.visible) { const lt = this.race.lapTime; if (!this.gi || G[this.gi]?.[0] > lt) this.gi = 0; while (this.gi < G.length - 2 && G[this.gi + 1][0] < lt) this.gi++; const a = G[this.gi], b = G[this.gi + 1] || a, k = clamp((lt - a[0]) / ((b[0] - a[0]) || 1)); gm.position.set(a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k); (this._a ||= new THREE.Quaternion()).set(...a.slice(4)).normalize(); gm.quaternion.set(...b.slice(4)).normalize().slerp(this._a, 1 - k); this.ghostModel.update(dt, 1800); if (gm.position.distanceTo(cam.position) < 0.8) gm.visible = false; }
 
+    this.drone.lights.pattern = settings.led; this.drone.lights.update(dt, d.group.position, cam.position, this.lens, this.dark, 1, flying && !fpv);
+    if (this.night) { const on = flying && settings.headlight && settings.led !== 'off'; this.head.intensity = on ? 150 : 0; if (on) { this.head.position.copy(d.group.position); this.head.target.position.set(0, 0.12, -1).applyQuaternion(d.group.quaternion).add(d.group.position); } }
     // World follows the camera
     const cp = cam.position; this.sky.mesh.position.copy(cp); this.ground.update(cp, this.q.detail); this.forest.update(cp, this.q.trees); this.grass?.update(cp, cp.y - this.terrain.height(cp.x, cp.z)); this.structs.update(dt); this.townView?.update(dt, this.renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)) / 4, cp); this.gatesView.update(this.race.done ? -1 : this.race.next, TIME.value, this.night);
-    const menu = !flying; this.fill.intensity = menu ? (this.night ? 0.3 : 0.55) : 0; if (menu) this.fill.position.set(cp.x, cp.y + 0.35, cp.z); const f = (this._f ||= new THREE.Vector3()); cam.getWorldDirection(f); const e = menu ? 14 : this.shadowR, S = this.sun.shadow.camera; if (S.right !== e) { S.left = S.bottom = -e; S.right = S.top = e; S.updateProjectionMatrix(); }
-    f.y = 0; f.normalize().multiplyScalar(menu ? 1 : e * 0.6).add(cp); const tx = 2 * e / this.sun.shadow.mapSize.x * 8; f.set(Math.round(f.x / tx) * tx, Math.round(f.y / tx) * tx, Math.round(f.z / tx) * tx);
+    const menu = !flying; const f = (this._f ||= new THREE.Vector3()); cam.getWorldDirection(f); const e = this.shadowR, S = this.sun.shadow.camera; if (S.right !== e) { S.left = S.bottom = -e; S.right = S.top = e; S.updateProjectionMatrix(); }
+    f.y = 0; f.normalize().multiplyScalar(e * 0.6).add(cp); const tx = 2 * e / this.sun.shadow.mapSize.x * 8; f.set(Math.round(f.x / tx) * tx, Math.round(f.y / tx) * tx, Math.round(f.z / tx) * tx);
     this.sun.target.position.copy(f); this.sun.position.copy(f).addScaledVector(this.sky.sunDir, 350);
 
     if (this.state === 'fly') { const a = Math.hypot(...q.v); this.audio.update(q, settings.camera === 'ground' ? 0 : a, this.fc.throttle, true, settings.calm); this.osd.update(dt); }
@@ -362,7 +401,7 @@ export class Sim {
     this.renderer.info.reset();
     // Modest graphics chips redraw shadows every other frame
     const sm = this.renderer.shadowMap; sm.autoUpdate = this.q.shadow > 1024 || menu; if (!sm.autoUpdate && ((this.odd = !this.odd) || this.cut > 0)) sm.needsUpdate = true;
-    this.post.render(dt, { cut: this.cut-- > 0 || menu, blur: fpv ? settings.blur : settings.blur * 0.4, lens: fpv ? 0.16 : 0, analog: an, noise: an ? clamp(smoothstep(350, 1700, range) * 0.75 + (this.crashed ? 0.35 : 0) + smoothstep(40, 130, this.edge ?? -1) + 0.03) : 0, fade: this.fade });
+    this.post.render(dt, { sun: this.sky.sunDir, beams: this.night ? 0.12 : { golden: 0.5, midday: 0.16, overcast: 0.05, winterline: 0.55 }[this.shown] ?? 0.2, cut: this.cut-- > 0 || menu, blur: fpv ? settings.blur : settings.blur * 0.4, lens: fpv ? 0.16 : 0, analog: an, noise: an ? clamp(smoothstep(350, 1700, range) * 0.75 + (this.crashed ? 0.35 : 0) + smoothstep(40, 130, this.edge ?? -1) + 0.03) : 0, fade: this.fade });
     this.cut = Math.max(this.cut, 0); this.pace(raw);
   }
 

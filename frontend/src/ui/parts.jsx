@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PRESETS } from '../render/atmosphere.js';
 import { LOCATIONS } from '../world/layout.js';
 import { fmt } from '../game/race.js';
@@ -35,28 +35,18 @@ export function LiveSticks({ size }) {
   return <Gimbals ref={ref} size={size} />;
 }
 
-export function Nav() {
-  return <nav>{[['radio', 'Transmitter'], ['tune', 'Rates and PIDs'], ['settings', 'Settings'], ['help', 'Controls']].map(([k, l]) => <button key={k} onClick={() => ui.show(k)}>{l}</button>)}</nav>;
-}
-
+/** Picture cards, one per location. The chosen one scrolls into view on small screens. */
 export function Places({ current, disabled }) {
-  return <ul className="places">{LOCATIONS.map((l) => <li key={l.id}>
+  const list = useRef(null);
+  useEffect(() => { list.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [current]);
+  return <ul className="places" ref={list}>{LOCATIONS.map((l) => <li key={l.id}>
     <button aria-pressed={l.id === current} disabled={disabled} onClick={() => ui.setLocation(l.id)}>
-      <b>{l.name}</b><em>{l.kind !== 'race' ? 'Free flight' : settings.bests[l.id] ? fmt(settings.bests[l.id]) : 'Race'}</em><span>{l.blurb}</span>
+      <img src={`${import.meta.env.BASE_URL}places/${l.id}.webp`} alt="" width="480" height="288" /><b>{l.name}</b>{l.kind === 'race' && <em>{settings.bests[l.id] ? fmt(settings.bests[l.id]) : 'Race'}</em>}
     </button></li>)}</ul>;
 }
 
 export function Times({ disabled }) {
   return <Segments label="Time of day" options={Object.entries(PRESETS).map(([k, p]) => [k, p.name])} value={settings.time} disabled={disabled} onChange={(v) => ui.setTime(v)} />;
-}
-
-export function RadioCard() {
-  const { input } = useUI().app, pad = input.pad;
-  return <aside className="radio"><LiveSticks /><div>
-    <b>{pad ? input.name : TOUCH ? 'On-screen sticks' : 'No transmitter yet'}</b>
-    <p>{!pad ? TOUCH ? 'Or connect a transmitter by USB cable and adapter.' : 'Plug your transmitter in by USB, choose Joystick mode on its screen, then move a stick.' : input.cfg.calibrated ? 'Calibrated and ready.' : 'Using the standard AETR channel order. Calibrate to be sure.'}</p>
-    <button onClick={() => ui.show('radio')}>{pad ? 'Set up channels' : 'How to connect'}</button>
-  </div></aside>;
 }
 
 /** The licences of the town data ask for credit wherever the maps are shown. */
@@ -65,12 +55,19 @@ export function Credits({ location }) {
   return <p className="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, Microsoft building footprints, ESA WorldCover, Terrain Tiles</p>;
 }
 
-/** Frame shared by the menu screens: nav, left column, transmitter card. */
-export function Menu({ children }) {
-  return <><div className="scrim" /><Nav /><main className="home">{children}</main><RadioCard /></>;
+/** Frame shared by the menu screens: a quiet top line, and everything else along the bottom. */
+export function Menu({ left, children }) {
+  const { input } = useUI().app, pad = input.pad;
+  return <><div className="scrim" />
+    <header className="top">{left || <b>Kestrel</b>}<span className="gap" />
+      {(pad || !TOUCH) && <button className={'link' + (pad ? ' on' : '')} onClick={() => ui.show('radio')}><i />{pad ? input.name : 'Connect transmitter'}</button>}
+      <button className="link" onClick={() => ui.show('settings')}>Settings</button></header>
+    <main className="menu">{children}</main></>;
 }
 
-/** Frame shared by the setup pages. */
-export function Page({ title, children }) {
-  return <><div className="veil" /><main className="page"><header><button className="bk" onClick={() => ui.back()}>Back</button><h2>{title}</h2></header>{children}</main></>;
+const TABS = [['settings', 'General'], ['radio', 'Transmitter'], ['tune', 'Rates and PIDs'], ['help', 'Controls']];
+/** Frame shared by the setup pages: one place, four tabs. */
+export function Page({ children }) {
+  const { name } = useUI();
+  return <><div className="veil" /><main className="page"><header><button className="bk" onClick={() => ui.back()}>Back</button><nav aria-label="Settings">{TABS.map(([k, l]) => <button key={k} aria-current={k === name ? 'page' : undefined} onClick={() => ui.show(k)}>{l}</button>)}</nav></header>{children}</main></>;
 }

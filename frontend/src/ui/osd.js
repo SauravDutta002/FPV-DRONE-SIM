@@ -48,7 +48,7 @@ export class OSD {
       else if (q.soc <= 0) w = tap ? 'Battery empty. Tap the reset arrow' : 'Battery empty. Press R for a fresh pack'; else if (a.edge > 0) w = 'Turn back, you are leaving the map';
       else if (a.lock > 0) w = 'Race starting';
       else if (!a.armed) w = radio && a.input.cfg?.arm ? (a.spring ? 'Press your arm button' : a.input.sticks.throttle > 0.06 ? 'Lower the throttle, then arm' : 'Flip your arm switch') : a.manual ? 'Press Space to arm' : a.spring ? '' : 'Lower the throttle to arm';
-      else if (a.assist && !a.fc.airborne) w = radio ? 'Throttle up to take off' : tap ? 'Push the left stick up to take off' : 'Hold W to take off'; else if (cell < 3.4) w = 'Land soon, battery low'; else if (a.race.missed && a.race.running) w = 'Missed gate';
+      else if (a.following !== null) w = cell < 3.4 ? 'Land soon, battery low' : ''; else if (a.assist && !a.fc.airborne) w = radio ? 'Throttle up to take off' : tap ? 'Push the left stick up to take off' : 'Hold W to take off'; else if (cell < 3.4) w = 'Land soon, battery low'; else if (a.race.missed && a.race.running) w = 'Missed gate';
       this.set('warn', w);
     }
 
@@ -63,7 +63,7 @@ export class OSD {
     for (const [id, m] of a.remotes) {
       let t = this.tags.get(id); if (!t) { t = document.createElement('div'); t.style.setProperty('--c', PILOT_COLORS[id]); t.innerHTML = '<b></b><span></span>'; this.tagBox.append(t); this.tags.set(id, t); }
       this.v.copy(m.group.position); this.v.y += 0.25 * m.group.scale.x; this.v.project(c); const on = this.v.z < 1 && Math.abs(this.v.x) < 1 && Math.abs(this.v.y) < 1; t.hidden = !on;
-      if (on) { t.style.transform = `translate(${(this.v.x + 1) / 2 * W}px,${(1 - this.v.y) / 2 * H}px) translate(-50%,-100%)`; const n = a.net.room?.pilots.find((p) => p.id === id)?.name || ''; if (t.firstChild.textContent !== n) t.firstChild.textContent = n; const s = m.crashed ? 'crashed' : m.dist.toFixed(0) + ' m'; if (t.lastChild.textContent !== s) t.lastChild.textContent = s; }
+      if (on) { t.style.transform = `translate(${(this.v.x + 1) / 2 * W}px,${(1 - this.v.y) / 2 * H}px) translate(-50%,-100%)`; const n = a.net.room?.pilots.find((p) => p.id === id)?.name || ''; if (t.firstChild.textContent !== n) t.firstChild.textContent = n; const s = m.crashed ? 'crashed' : m.dist.toFixed(0) + ' m' + (m.behind >= 0 && m.behind === a.net.id ? ', following you' : ''); if (t.lastChild.textContent !== s) t.lastChild.textContent = s; }
     }
   }
 }

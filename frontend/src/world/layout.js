@@ -8,19 +8,20 @@ export const GRID = 2.2;
 export const SUMMIT = { x: -760, z: -280, h: 194, yaw: -1.924 };
 
 // Gate: [x, z, height above surface (centre of opening), kind, yaw override (deg)]
+/** view: where the menu looks from, and what it looks at. */
 export const LOCATIONS = [
   {
-    id: 'mussoorie', map: 'mussoorie', name: 'Mussoorie', kind: 'free',
+    id: 'mussoorie', view: [[-300, 985, -470], [-900, 900, 150]], map: 'mussoorie', name: 'Mussoorie', kind: 'free',
     blurb: 'Lift off from Gun Hill, over the Mall and the Doon valley.',
     spawn: { x: -345, z: -408, yaw: 2.9 }, gates: [],
   },
   {
-    id: 'shimla', map: 'shimla', name: 'Shimla', kind: 'free',
+    id: 'shimla', view: [[1366, 787, -196], [1480, 762, -90]], map: 'shimla', name: 'Shimla', kind: 'free',
     blurb: 'From the Ridge past Christ Church, up to Jakhoo and the toy train.',
     spawn: { x: 1392, z: -128, yaw: -2.0 }, gates: [],
   },
   {
-    id: 'meadow', map: 'valley', name: 'Meadow circuit', kind: 'race', laps: 3,
+    id: 'meadow', view: [[-26, 14, 62], [14, 6, -40]], map: 'valley', name: 'Meadow circuit', kind: 'race', laps: 3,
     blurb: 'Thirteen gates on a mown floor. Tight, flat, fast.',
     spawn: { x: 0, z: 52, yaw: 0 },
     gates: [
@@ -30,7 +31,7 @@ export const LOCATIONS = [
     ],
   },
   {
-    id: 'ridge', map: 'valley', name: 'Lake and ridge run', kind: 'race', laps: 2,
+    id: 'ridge', view: [[330, 32, -20], [392, 10, -240]], map: 'valley', name: 'Lake and ridge run', kind: 'race', laps: 2,
     blurb: 'Nearly two kilometres. Under the bridge, up past the turbines.',
     spawn: { x: 122, z: -172, yaw: -0.85 },
     gates: [
@@ -40,12 +41,12 @@ export const LOCATIONS = [
     ],
   },
   {
-    id: 'works', map: 'valley', name: 'Concrete works', kind: 'free',
+    id: 'works', view: [[-335, 36, 385], [-405, 16, 295]], map: 'valley', name: 'Concrete works', kind: 'free',
     blurb: 'An abandoned plant with gaps, stairwells and a crane to dive.',
     spawn: { x: -400, z: 372, yaw: 0 }, gates: [],
   },
   {
-    id: 'summit', map: 'valley', name: 'Summit cruise', kind: 'free',
+    id: 'summit', view: [[-744, 204, -256], [-900, 164, -420]], map: 'valley', name: 'Summit cruise', kind: 'free',
     blurb: 'Launch from a mountain hut and surf the ridgelines together.',
     spawn: { x: -757.2, z: -279, yaw: SUMMIT.yaw }, gates: [],
   },

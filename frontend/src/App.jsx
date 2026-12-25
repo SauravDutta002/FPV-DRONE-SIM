@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef } from 'react';
 import { ui, useUI } from './ui/store.js';
 import Osd from './ui/Osd.jsx';
 import TouchControls from './ui/TouchControls.jsx';
+import FollowBar from './ui/FollowBar.jsx';
 import { TOUCH, fullscreen } from './input/touch.js';
 
 // The simulator and the screens download behind the loading view
@@ -41,6 +42,7 @@ export default function App() {
     <Osd ref={osd} />
     <div id="ui" onClickCapture={(e) => { app?.audio.start(); firstTap(e); }}>{name && <Suspense fallback={null}><Screen name={name} /></Suspense>}</div>
     <TouchControls />
+    <FollowBar />
     <Toast />
     <Loading />
   </>;

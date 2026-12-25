@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MOTORS } from '../physics/quad.js';
+import { DroneLights } from './lights.js';
 
 function carbon() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
@@ -71,14 +72,14 @@ export class DroneModel {
       const p = new THREE.Mesh(S.props[m.spin > 0 ? 1 : 0], this.propMat), d = new THREE.Mesh(S.disc, this.discMat); p.castShadow = true;
       p.position.set(m.x, 0.0275, m.z); d.position.copy(p.position); d.position.y += 0.001; p.rotation.y = Math.random() * 6; body.add(p, d); return { p, d, dir: -m.spin };
     });
-    this.setColor(color);
+    this.lights = new DroneLights(); body.add(this.lights.group); this.setColor(color);
   }
-  setColor(c) { this.propMat.color.set(c); this.antMat.color.set(c); this.discMat.color.set(c).lerp(new THREE.Color(1, 1, 1), 0.35); this.ledMat.color.set(c).multiplyScalar(4); }
+  setColor(c) { this.propMat.color.set(c); this.antMat.color.set(c); this.discMat.color.set(c).lerp(new THREE.Color(1, 1, 1), 0.35); this.ledMat.color.set(c).multiplyScalar(0.6); this.lights?.setColor(c); }
   /** speed: mean motor speed in rad/s */
   update(dt, speed) {
     const fast = Math.min(1, speed / 700);
     for (const { p, d, dir } of this.props) { p.rotation.y += dir * Math.min(speed, 260 + speed * 0.05) * dt; p.visible = fast < 0.95; d.visible = fast > 0.1; }
     this.propMat.opacity = 0.93 - fast * 0.55; this.discMat.opacity = fast * 0.27;
   }
-  dispose() { this.propMat.dispose(); this.antMat.dispose(); this.ledMat.dispose(); this.discMat.dispose(); }
+  dispose() { this.propMat.dispose(); this.antMat.dispose(); this.ledMat.dispose(); this.discMat.dispose(); this.lights.dispose(); this.lights.trail.removeFromParent(); }
 }

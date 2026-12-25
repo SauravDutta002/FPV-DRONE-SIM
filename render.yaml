@@ -13,3 +13,8 @@ services:
       # Optional. Your Vercel address, to stop other sites using this server.
       - key: ALLOWED_ORIGINS
         sync: false
+      # Secrets for the admin panel at /admin. Type them into Render, never into this file.
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: DATABASE_URL
+        sync: false

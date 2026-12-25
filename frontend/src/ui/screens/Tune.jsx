@@ -29,7 +29,7 @@ function Curve() {
 
 export default function Tune() {
   const { app } = useUI(), type = settings.rates.type, columns = COLUMNS[type];
-  return <Page title="Rates and PIDs"><div className="cols">
+  return <Page><div className="cols">
     <section>
       <h3>Rates</h3>
       <Segments label="Rate type" options={[['betaflight', 'Betaflight'], ['actual', 'Actual']]} value={type} onChange={(v) => ui.setRateType(v)} />
