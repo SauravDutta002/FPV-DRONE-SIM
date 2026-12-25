@@ -32,7 +32,7 @@ export function originCheck(list = '') {
   };
 }
 
-export function createServer({ origins = process.env.ALLOWED_ORIGINS } = {}) {
+export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60000 } = {}) {
   const rooms = new Map(), allowed = originCheck(origins);
 
   const server = http.createServer(async (req, res) => {
@@ -66,13 +66,15 @@ export function createServer({ origins = process.env.ALLOWED_ORIGINS } = {}) {
     if (!room) return;
     me.room = null;
     room.pilots = room.pilots.filter((p) => p !== me);
-    if (!room.pilots.length) { rooms.delete(room.code); return; }
+    // An empty room waits a minute, so a pilot who only lost the connection can come back to it
+    if (!room.pilots.length) { room.closing = setTimeout(() => rooms.delete(room.code), grace); room.closing.unref(); return; }
     if (room.host === me.id) room.host = room.pilots[0].id;
     cast(room, roster(room));
   }
 
   function enter(me, room, name) {
     leave(me);
+    clearTimeout(room.closing);
     const used = new Set(room.pilots.map((p) => p.id));
     me.id = [0, 1, 2, 3].find((i) => !used.has(i));    // doubles as grid slot and colour
     me.name = cleanName(name); me.room = room;
@@ -114,8 +116,8 @@ export function createServer({ origins = process.env.ALLOWED_ORIGINS } = {}) {
 
   wss.on('connection', (ws) => {
     const me = { ws, id: 0, name: 'Pilot', room: null, tokens: 120, stamp: Date.now() };
-    ws.alive = true;
-    ws.on('pong', () => { ws.alive = true; });
+    ws.missed = 0;
+    ws.on('pong', () => { ws.missed = 0; });
     ws.on('error', () => {});
     ws.on('close', () => leave(me));
     ws.on('message', (data, binary) => {
@@ -141,7 +143,8 @@ export function createServer({ origins = process.env.ALLOWED_ORIGINS } = {}) {
   });
 
   const beat = setInterval(() => {
-    for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); }
+    // Loading a town can keep a slow phone busy for a while: give it about a minute before letting go
+    for (const ws of wss.clients) { if (++ws.missed > 4) { ws.terminate(); continue; } ws.ping(); }
   }, 15000);
   beat.unref(); server.on('close', () => clearInterval(beat));
   return { server, wss, rooms };

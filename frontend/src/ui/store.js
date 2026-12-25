@@ -77,6 +77,7 @@ class UI {
   setErr(s) { this.err = s; this.touch(); }
   setCode(s) { this.code = cleanCode(s); this.touch(); }
   connect(m) {
+    this.rejoining = 0;
     const { net } = this.app; this.setErr('Connecting'); clearTimeout(this.slow);
     this.slow = setTimeout(() => { if (net.ws && !net.online) this.setErr('Waking the room server. This can take about a minute the first time.'); }, 3000);
     net.connect(this.server.replace(/^http/, 'ws') + '/ws', { ...m, name: settings.name });
@@ -84,16 +85,23 @@ class UI {
   create() { this.code = ''; this.connect({ type: 'create', location: settings.location, time: settings.time }); }
   join() { if (this.code.length !== 5) this.setErr(REASONS.short); else this.connect({ type: 'join', code: this.code }); }
   invite(code) { this.code = cleanCode(code); this.show('join'); }
-  joined() { clearTimeout(this.slow); this.err = ''; this.code = ''; }
-  room() { if (this.app.state === 'menu' && ['join', 'home'].includes(this.name)) this.show('room'); else this.touch(); }
-  netError(reason) { clearTimeout(this.slow); this.app.net.close(); this.setErr(REASONS[reason] || 'The server refused that.'); }
+  /** Returns true when this was an automatic rejoin, so the pilot is left where they are. */
+  joined() { clearTimeout(this.slow); const again = !!this.rejoining; this.rejoining = 0; this.err = ''; this.code = ''; if (again) this.toast('Back in the room'); return again; }
+  room() { this.lastRoom = this.app.net.room.code; if (this.app.state === 'menu' && ['join', 'home'].includes(this.name)) this.show('room'); else this.touch(); }
+  netError(reason) { clearTimeout(this.slow); if (this.rejoining) { this.rejoining = 0; this.toast('That room has closed'); } this.app.net.close(); if (this.app.resuming) { this.app.resuming = false; this.toast('That room has closed'); this.app.fly(); return; } this.setErr(REASONS[reason] || 'The server refused that.'); }
   netClosed(was) {
     clearTimeout(this.slow);
+    // The line dropped: try the same room again a few times before giving up
+    if (was || this.rejoining) {
+      if (was) { this.lostRoom = was; this.rejoining = 0; }
+      if (this.rejoining < 6) { this.rejoining++; if (this.rejoining === 1) this.toast('Connection lost. Rejoining'); setTimeout(() => { if (this.rejoining && !this.app.net.ws) this.app.net.connect(this.server.replace(/^http/, 'ws') + '/ws', { type: 'join', code: this.lostRoom.code, name: settings.name }); }, this.rejoining === 1 ? 600 : 3000); this.touch(); return; }
+      this.rejoining = 0; was = this.lostRoom;
+    }
     this.err = was ? 'The connection to the room dropped. Join again with the same code.' : HOSTED ? 'Could not reach the room server. Wait a moment and try again.' : 'Could not reach the room server. Start it with "npm start" in the backend folder.';
     if (was) { this.code = was.code; this.toast('Lost connection to the room'); }
     if (this.app.state === 'menu') this.show('join');
   }
-  leave() { const a = this.app; a.net.close(); for (const id of [...a.remotes.keys()]) a.dropRemote(id); a.drone.setColor(PILOT_COLORS[0]); a.respawn(true); this.show('home'); }
+  leave() { const a = this.app; this.rejoining = 0; this.lastRoom = null; a.net.close(); for (const id of [...a.remotes.keys()]) a.dropRemote(id); a.drone.setColor(PILOT_COLORS[0]); a.respawn(true); this.show('home'); }
   async copyInvite() { const u = `${location.origin}${location.pathname}?room=${this.app.net.room.code}`; if (TOUCH && navigator.share) { try { await navigator.share({ title: 'Fly with me in Kestrel FPV', url: u }); return; } catch (e) { if (e.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(u); this.toast('Invite link copied'); } catch { this.toast(u); } }
 }
 

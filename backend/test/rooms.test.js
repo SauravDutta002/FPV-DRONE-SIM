@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 import { createServer, originCheck } from '../server.js';
 
-const { server, wss, rooms } = createServer();
+const { server, wss, rooms } = createServer({ grace: 80 });
 await new Promise((r) => server.listen(0, r));
 const port = server.address().port;
 test.after(() => { wss.clients.forEach((c) => c.terminate()); server.close(); });
@@ -69,4 +69,12 @@ test('only listed sites may connect when ALLOWED_ORIGINS is set', async () => {
   const s = createServer({ origins: 'https://kestrel.vercel.app' }); await new Promise((r) => s.server.listen(0, r)); const u = `ws://localhost:${s.server.address().port}/ws`;
   const go = (origin) => new Promise((r) => { const w = new WebSocket(u, { origin }); w.on('open', () => { w.terminate(); r(true); }); w.on('error', () => r(false)); });
   assert.deepEqual(await Promise.all([go('https://kestrel.vercel.app'), go('https://evil.com')]), [true, false]); s.server.close();
+});
+
+test('an empty room waits for a pilot who dropped, then closes', async () => {
+  const s = createServer({ grace: 400 }); await new Promise((r) => s.server.listen(0, r)); const u = `ws://localhost:${s.server.address().port}/ws`, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pilot = (first) => new Promise((done) => { const w = new WebSocket(u); w.onopen = () => w.send(JSON.stringify(first)); w.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.type === 'room' || m.type === 'error') done([w, m]); }; });
+  const [a, room] = await pilot({ type: 'create', name: 'A', location: 'shimla', time: 'night' }); a.close(); await wait(150);
+  const [b, again] = await pilot({ type: 'join', code: room.code, name: 'A' }); assert.equal(again.type, 'room'); assert.equal(again.location, 'shimla'); assert.equal(again.host, again.pilots[0].id); await wait(450); assert.equal(s.rooms.size, 1);
+  b.close(); await wait(650); assert.equal(s.rooms.size, 0); s.wss.close(); s.server.close();
 });

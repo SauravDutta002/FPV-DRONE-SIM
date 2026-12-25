@@ -21,6 +21,7 @@ import { Audio } from '../audio.js';
 import { settings, save } from '../settings.js';
 import { clamp, smoothstep } from '../core/math.js';
 import { Pacer } from '../core/pacer.js';
+import { countLoss, losses, saveResume, takeResume } from '../core/resume.js';
 import { ui } from '../ui/store.js';
 import { TOUCH, fullscreen, stayAwake } from '../input/touch.js';
 import { OSD } from '../ui/osd.js';
@@ -44,11 +45,12 @@ export class Sim {
     try { r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); } catch {
       ui.progress('This browser could not start WebGL 2. Turn on hardware acceleration in the browser settings, then reload.'); return;
     }
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.recover(true); });
     HEIGHTS.float = r.extensions.has('OES_texture_float_linear'); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.enabled = true; r.info.autoReset = false; r.debug.checkShaderErrors = import.meta.env.DEV;
     this.scene = new THREE.Scene(); this.scene.fog = new THREE.FogExp2(0xffffff, 0.0005);
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.08, 170000);
     await step('Loading the valley', 0.1);
-    this.loc = LOCATIONS.find((l) => l.id === settings.location) || LOCATIONS[0]; const first = this.fetchMap(this.loc.map);
+    this.loc = LOCATIONS.find((l) => l.id === settings.location) || LOCATIONS[0]; this.want = this.loc; const first = this.fetchMap(this.loc.map);
     this.noise = makeNoise(); this.shade = new Shade(); shareTextures(this.noise, this.shade.tex); this.scans = await loadScans(['low', 'mobile'].includes(this.quality));
     await this.buildWorld(this.loc.map, await first, 0.3);
     this.gatesView = new Gates(); this.scene.add(this.gatesView.group);
@@ -69,10 +71,10 @@ export class Sim {
     this.bind();
     await step('Compiling shaders', 0.92);
     this.placeMenuCamera(0); await this.precompile();
-    this.last = performance.now(); r.setAnimationLoop((t) => this.frame(t));
+    this.last = performance.now(); r.setAnimationLoop((t) => this.tick(t));
     await step('Ready', 1); ui.loaded();
-    const code = new URLSearchParams(location.search).get('room'); if (code) ui.invite(code); else ui.show('home');
-    this.ready = true;
+    const code = new URLSearchParams(location.search).get('room'), back = takeResume(); this.ready = true;
+    if (back) this.resumeFrom(back); else if (code) ui.invite(code); else ui.show('home');
   }
 
   // ---------- maps ----------
@@ -101,14 +103,54 @@ export class Sim {
     G.traverse((o) => { if (!o.geometry) return; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); for (const a of Object.values(o.geometry.attributes)) a.onUpload(free); if (o.isInstancedMesh && !this.forest.near.some((e) => e.leaf === o || e.wood === o)) { if (!o.boundingSphere) o.computeBoundingSphere(); o.instanceMatrix.onUpload(free); o.instanceColor?.onUpload(free); } });
     for (const g of [this.forest.group, this.ground.group]) { g.updateMatrixWorld(true); g.updateMatrixWorld = () => {}; }   // never moves
   }
-  /** Swap to another map behind the loading view. */
+  /** Swap to another map behind the loading view, already lit for the wanted time of day. */
   async changeMap(id) {
     this.busy = true; this.ui.loading('Travelling there'); this.osd.show(false); this.audio.update(this.quad, 0, 0, false);
     try {
-      const src = await this.fetchMap(id); await this.buildWorld(id, src, 0.1);
+      const time = settings.time, [src, clouds] = await Promise.all([this.fetchMap(id), time === this.shown ? this.sky.u.clouds.value : this.sky.load(time)]); await this.buildWorld(id, src, 0.1);
       const q = this.q; if (q.grass) { this.grass = new Grass(this.ground, this.noise, this.scans, q.grass, q.radius); this.scene.add(this.grass.mesh); }
-      this.light(settings.time, this.sky.u.clouds.value); await step('Compiling shaders', 0.92); await this.precompile();
-    } finally { this.busy = false; this.last = performance.now(); this.ui.loaded(); if (this.state === 'fly') this.osd.show(true); }
+      this.light(time, clouds); await step('Compiling shaders', 0.92); await this.precompile();
+    } finally { this.busy = false; this.last = performance.now(); if (this.world) { this.ui.loaded(); if (this.state === 'fly') this.osd.show(true); } }
+  }
+  /** Change the time of day on the current map. */
+  async changeTime(id) {
+    const night = id === 'night', t = await this.sky.load(id);
+    if (night !== this.night) {
+      // Floodlights change every lit shader: compile that variant first, then switch without a stall
+      this.structs.setNight(night); const p = this.precompile(); this.structs.setNight(this.night); this.ui.toast('Changing the light'); await p;
+    }
+    if (settings.time === id) this.light(id, t); else t.dispose();
+  }
+  /**
+   * Bring the world to the wanted place and time, one change at a time. Requests that arrive meanwhile are picked up
+   * by the running loop, so a map swap and a change of light can never overlap. The last request wins.
+   */
+  sync() {
+    return (this.syncing ||= (async () => {
+      let tries = 0;
+      for (;;) {
+        try {
+          if (this.want.map !== MAP.id) await this.changeMap(this.want.map); else if (this.shown !== settings.time) await this.changeTime(settings.time); else break;
+          tries = 0;
+        } catch (e) {
+          console.error(e); if (!this.world) { this.recover(); return; }      // half-built: start clean, back in the same room
+          if (++tries >= 3) { this.want = this.loc; settings.time = this.shown; this.ui.toast('Could not load that. Check your connection.'); break; }
+          await new Promise((r) => setTimeout(r, 1500 * tries));
+        }
+      }
+    })().finally(() => { this.syncing = null; }));
+  }
+
+  // ---------- recovery ----------
+  /** Reload and carry on: same place, same room, back in the air. Used when the graphics chip drops the page. */
+  recover(lost = false) {
+    if (this.gone) return; this.gone = true; this.renderer.setAnimationLoop(null); this.osd?.show(false); ui.loading('Bringing the picture back'); if (lost) countLoss();
+    saveResume({ room: this.net?.room?.code || ui.lastRoom, flying: this.state === 'fly' }); save(); setTimeout(() => location.reload(), 700);
+  }
+  /** After a recovery reload: rejoin the room and take off again. */
+  resumeFrom(s) {
+    this.resuming = s.flying; if (s.room) { ui.show('join'); ui.setCode(s.room); ui.join(); } else { ui.show('home'); if (s.flying) this.fly(); }
+    if (losses()) ui.toast('The graphics chip ran out of room, so detail is lower now');
   }
 
   // ---------- configuration ----------
@@ -116,7 +158,8 @@ export class Sim {
     if (settings.quality !== 'auto') return settings.quality;
     if (!this.guess) {
       const gl = this.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), n = String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-      this.guess = TOUCH ? 'mobile' : /swiftshader|llvmpipe|basic render/i.test(n) ? 'low' : /RTX|RX [5-9]\d{3}|Apple M|Arc/i.test(n) ? 'high' : 'medium';
+      const auto = TOUCH ? 'mobile' : /swiftshader|llvmpipe|basic render/i.test(n) ? 'low' : /RTX|RX [5-9]\d{3}|Apple M|Arc/i.test(n) ? 'high' : 'medium';
+      const steps = ['low', 'medium', 'high'], n2 = losses(); this.guess = !n2 ? auto : TOUCH ? 'low' : steps[Math.max(0, steps.indexOf(auto) - n2)];
     }
     return this.guess;
   }
@@ -131,27 +174,14 @@ export class Sim {
   resize() { const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, this.q.dpr) * (this.q.dpr < 1 ? this.q.dpr : 1) * this.pacer.scale; this.renderer.setPixelRatio(d); this.renderer.setSize(w, h, false); this.post.size(w, h, d); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   applyTune() { this.fc.pids = settings.pids; this.fc.rates = settings.rates; }
   /** Build shader programs off the main thread, for the same target the composer renders to. */
-  precompile() { const r = this.renderer; r.setRenderTarget(this.post.main.target); const p = r.compileAsync(this.scene, this.camera).catch(() => {}); r.setRenderTarget(null); return p; }
-  async setTime(id) {
-    settings.time = id; const night = id === 'night', clouds = this.sky.load(id);
-    if (this.ready && night !== this.night) {
-      // Floodlights change every lit shader: compile that variant first, then switch without a stall
-      this.structs.setNight(night); const p = this.precompile(); this.structs.setNight(this.night); this.ui.toast('Changing the light');
-      await p;
-    }
-    const t = await clouds; if (settings.time !== id) { t.dispose(); return; }
-    this.light(id, t);
-  }
-  light(id, clouds) { const p = PRESETS[id]; this.sky.apply(p, clouds, this.scene, this.renderer, this.sun); this.night = id === 'night'; this.structs.setNight(this.night); if (this.town) this.structs.mats.glass.emissiveIntensity = LIT.value * 1.5; this.post.bloom.strength = this.night ? 0.42 : p.band ? 0.34 : 0.2; this.post.bloom.threshold = this.night ? 0.95 : 1.25; }
-  /** Same map: instant. Another map: loads it first. If the choice changes meanwhile, the last one wins. */
+  precompile() { const r = this.renderer; r.setRenderTarget(this.post.main.target); const p = r.compileAsync(this.scene, this.camera).catch(() => {}); r.setRenderTarget(null); return Promise.race([p, new Promise((k) => setTimeout(k, 20000))]); }
+  setTime(id) { settings.time = id; return this.sync(); }
+  light(id, clouds) { const p = PRESETS[id]; this.shown = id; this.sky.apply(p, clouds, this.scene, this.renderer, this.sun); this.night = id === 'night'; this.structs.setNight(this.night); if (this.town) this.structs.mats.glass.emissiveIntensity = LIT.value * 1.5; this.post.bloom.strength = this.night ? 0.42 : p.band ? 0.34 : 0.2; this.post.bloom.threshold = this.night ? 0.95 : 1.25; }
+  /** Same map: instant. Another map: loads it first. */
   async setLocation(id) {
-    const l = LOCATIONS.find((x) => x.id === id) || LOCATIONS[0]; this.want = l;
-    if (this.travel) return this.travel;
-    if (l.map !== MAP.id) {
-      this.travel = (async () => { while (this.want.map !== MAP.id) await this.changeMap(this.want.map); })();
-      try { await this.travel; } catch (e) { console.error(e); this.ui.toast('Could not load that map. Check your connection.'); if (this.loc.map !== MAP.id) location.reload(); return; } finally { this.travel = null; }
-    }
-    this.place(this.want); this.ui.touch();
+    const l = (this.want = LOCATIONS.find((x) => x.id === id) || LOCATIONS[0]);
+    if (this.busy || l.map !== MAP.id) await this.sync();
+    if (!this.gone && this.loc !== this.want && this.want.map === MAP.id) this.place(this.want); this.ui.touch();
   }
   place(l) {
     this.loc = l; settings.location = l.id; this.near = null;
@@ -164,7 +194,7 @@ export class Sim {
   // ---------- flight state ----------
   respawn(fresh = false) {
     const s = this.loc.spawn, o = ((this.net.id ?? 1) - 1.5) * GRID, x = s.x + o * Math.cos(s.yaw), z = s.z - o * Math.sin(s.yaw);
-    this.quad.reset([x, this.terrain.surface(x, z) + 0.105, z], s.yaw); this.fc.reset(); this.race.reset(); this.armed = false; this.crashed = false; this.low = 0; this.flip = 0; this.flown = 0; this.rec = []; this.cut = 2; this.fade = fresh ? 0 : 0.7; this.chase = null; this.noArm = 0.25;
+    this.quad.reset([x, this.terrain.surface(x, z) + 0.105, z], s.yaw); this.fc.reset(); this.race.reset(); this.armed = false; this.crashed = false; this.low = 0; this.flip = 0; this.flown = 0; this.rec = []; this.cut = 2; this.fade = fresh ? 0 : 0.35; this.chase = null; this.noArm = 0.25;
   }
   get radio() { return this.input.source === 'radio'; }
   get mode() { return this.radio ? settings.modeRadio : settings.modeKeys; }
@@ -189,7 +219,7 @@ export class Sim {
   toMenu() { stayAwake(false); this.state = 'menu'; this.input.capture = false; this.osd.show(false); this.audio.update(this.quad, 0, 0, false); this.respawn(true); this.lock = 0; this.ui.show(this.net.online ? 'room' : 'home'); }
 
   bind() {
-    addEventListener('resize', () => this.resize());
+    addEventListener('resize', () => { this.resized = true; });
     addEventListener('pointerdown', () => this.ctxResume()); document.addEventListener('visibilitychange', () => { if (document.hidden && !this.net.online) this.pause(); });
     addEventListener('blur', () => { if (!TOUCH && this.state === 'fly' && !this.net.online && !this.radio) this.pause(); });
     this.input.addEventListener('device', ({ detail }) => { this.ui.device(); if (detail) this.ui.toast(`${this.input.name} connected`); else if (this.ready) { this.ui.toast('Controller disconnected'); if (this.state === 'fly') { this.arm(false); this.pause(); } } });
@@ -205,15 +235,16 @@ export class Sim {
       if (d.f === 'reset' && d.value === 1 && d.was !== null) this.reset();
     });
     const n = this.net;
-    n.addEventListener('joined', () => { this.ui.joined(); this.respawn(true); this.drone.setColor(PILOT_COLORS[n.id]); });
+    n.addEventListener('joined', () => { const again = this.ui.joined(); if (!again) this.respawn(true); this.drone.setColor(PILOT_COLORS[n.id]); });
     n.addEventListener('room', ({ detail: m }) => {
-      if (m.location !== (this.travel ? this.want : this.loc).id) this.setLocation(m.location); if (m.time !== settings.time) this.setTime(m.time);
+      const moved = m.location !== this.want.id; if (m.time !== settings.time) { if (moved) settings.time = m.time; else this.setTime(m.time); }
+      if (moved) this.setLocation(m.location).then(() => this.sync());
       for (const id of [...this.remotes.keys()]) if (!m.pilots.some((p) => p.id === id)) this.dropRemote(id);
-      this.ui.room(m);
+      this.ui.room(m); if (this.resuming) { this.resuming = false; const go = () => { if (this.state === 'menu') this.fly(); }; if (this.busy || this.syncing) this.sync().then(go); else go(); }
     });
     n.addEventListener('error', ({ detail: m }) => this.ui.netError(m.reason));
     n.addEventListener('closed', ({ detail }) => { for (const id of [...this.remotes.keys()]) this.dropRemote(id); this.ui.netClosed(detail.was); });
-    n.addEventListener('race', async ({ detail: m }) => { if (this.travel) await this.travel; if (this.state !== 'fly') this.fly(); this.board.clear(); this.ui.touch(); this.respawn(); this.lock = m.delay / 1000; this.lit = 9; });
+    n.addEventListener('race', async ({ detail: m }) => { if (this.syncing) await this.syncing; if (this.state !== 'fly') this.fly(); this.board.clear(); this.ui.touch(); this.respawn(); this.lock = m.delay / 1000; this.lit = 9; });
     n.addEventListener('lap', ({ detail: m }) => { const e = this.board.get(m.id) || { laps: 0, best: Infinity, total: null }; e.laps = m.lap; e.best = Math.min(e.best, m.time); e.total = m.total; this.board.set(m.id, e); this.ui.touch(); });
   }
   ctxResume() { if (this.audio.ctx?.state === 'suspended') this.audio.ctx.resume(); }
@@ -290,8 +321,13 @@ export class Sim {
     c.updateProjectionMatrix();
   }
 
+  /** One bad frame must not stop the game. A long run of them means something is broken: start clean. */
+  tick(now) {
+    try { this.frame(now); this.bad = 0; } catch (e) { if (!this.bad) console.error(e); if ((this.bad = (this.bad || 0) + 1) > 90) this.recover(); }
+  }
   frame(now) {
     if (this.busy) { this.last = now; return; }
+    if (this.resized) { this.resized = false; this.resize(); }
     const raw = Math.max(0, (now - this.last) / 1000), dt = Math.min(raw, 0.1); this.last = now; TIME.value += dt; ATM.aSky.value[1] = TIME.value;
     this.input.poll(dt); if (this.state === 'fly') this.simulate(dt);
     const q = this.quad, d = this.drone; d.group.position.set(...q.p); d.group.quaternion.set(...q.q);
@@ -331,7 +367,8 @@ export class Sim {
   }
 
   get fps() { return this.pacer.fps; }
-  pace(dt) { if (this.pacer.step(dt, settings.scaleAuto)) this.resize(); }
+  /** Resizing wipes the canvas, so it waits until just before the next frame is drawn. Doing it here would flash black. */
+  pace(dt) { if (this.pacer.step(dt, settings.scaleAuto)) this.resized = true; }
 }
 
 import.meta.hot?.accept(() => location.reload());

@@ -47,7 +47,8 @@ class ScenePass extends Pass {
   constructor(scene, camera) {
     super(); this.needsSwap = false; this.scene = scene; this.camera = camera;
     this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
-    this.mat = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms), vertexShader: CopyShader.vertexShader, fragmentShader: CopyShader.fragmentShader, depthTest: false, depthWrite: false });
+    // Broken or runaway pixels stop here: bloom would smear a single one across the whole screen as black
+    this.mat = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms), vertexShader: CopyShader.vertexShader, fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.); gl_FragColor = vec4(clamp(c, 0., 200.), 1.); }', depthTest: false, depthWrite: false });
     this.quad = new FullScreenQuad(this.mat);
   }
   setSize(w, h) { this.target.setSize(w, h); }
