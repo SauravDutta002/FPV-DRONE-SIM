@@ -1,0 +1,109 @@
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { DEFAULTS, save, settings } from '../settings.js';
+import { PILOT_COLORS } from '../net/net.js';
+import { Wizard } from '../input/wizard.js';
+
+const REASONS = { 'no-room': 'No room with that code. Check it with whoever made the room.', full: 'That room already has four pilots.', short: 'Codes are five characters long.' };
+const HOSTED = import.meta.env.VITE_SERVER_URL;
+const cleanCode = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+
+/**
+ * The bridge between React and the simulator. The simulator runs outside React at full frame rate
+ * and calls touch() when something on screen should change; components read through useUI().
+ */
+class UI {
+  app = null; name = null; err = ''; code = ''; wiz = null;
+  message = ''; messageOn = false; load = { msg: 'Starting', k: 0, done: false, gone: false };
+  version = 0; listeners = new Set(); frames = new Set();
+
+  subscribe = (f) => { this.listeners.add(f); return () => this.listeners.delete(f); };
+  snapshot = () => this.version;
+  touch() { this.version++; for (const f of this.listeners) f(); }
+
+  // ---------- called by the simulator ----------
+  progress(msg, k = this.load.k) { this.load = { ...this.load, msg, k }; this.touch(); }
+  loaded() { this.load = { ...this.load, done: true }; this.touch(); setTimeout(() => { this.load = { ...this.load, gone: true }; this.touch(); }, 700); }
+  tick(dt) { for (const f of this.frames) f(dt); this.wiz?.update(dt); }
+  toast(s) { this.message = s; this.messageOn = true; clearTimeout(this.toastTimer); this.toastTimer = setTimeout(() => { this.messageOn = false; this.touch(); }, 2200); this.touch(); }
+  device() { this.wiz = null; this.touch(); }
+
+  // ---------- navigation ----------
+  show(name) { this.wiz = null; this.name = name; this.touch(); }
+  back() {
+    if (this.wiz) { this.closeWizard(); return; }
+    if (this.name && !['home', 'pause', 'room'].includes(this.name)) this.show(this.app.state === 'pause' ? 'pause' : this.app.net.online ? 'room' : 'home');
+  }
+
+  // ---------- flight ----------
+  restart() { this.app.reset(); this.app.resume(); }
+  race() { this.app.net.send({ type: 'race' }); if (this.app.state === 'pause') this.app.resume(); }
+
+  // ---------- settings ----------
+  set(key, value) {
+    const a = this.app; settings[key] = value;
+    if (key === 'volume') a.audio.setVolume(value);
+    if (key === 'quality') a.applyQuality();
+    if (key === 'camera') { a.cut = 2; a.chase = null; }
+    if (key === 'scaleAuto' && !value) { a.pacer.reset(); a.resize(); }
+    save(); this.touch();
+  }
+  setMode(m) { this.app.mode = m; this.touch(); }
+  setLocation(id) { const { net } = this.app; if (net.online) { net.send({ type: 'settings', location: id }); return; } this.app.setLocation(id); save(); this.touch(); }
+  setTime(id) { const { net } = this.app; if (net.online) { net.send({ type: 'settings', time: id }); return; } this.app.setTime(id); save(); this.touch(); }
+  setRateType(t) { settings.rates.type = t; save(); this.touch(); }
+  setRate(axis, i, v) { settings.rates[settings.rates.type][axis][i] = v; save(); this.touch(); }
+  setPid(axis, i, v) { settings.pids[axis][i] = v; save(); this.touch(); }
+  resetTune() { settings.pids = structuredClone(DEFAULTS.pids); settings.rates = structuredClone(DEFAULTS.rates); this.app.applyTune(); save(); this.touch(); }
+
+  // ---------- transmitter ----------
+  setRadio(patch) { Object.assign(this.app.input.cfg, patch); this.app.input.save(); this.touch(); }
+  resetRadio() { this.app.input.resetConfig(); this.touch(); }
+  wizard(assign = null) {
+    this.wiz = new Wizard(this.app.input, assign, {
+      change: () => this.touch(), beep: () => this.app.audio.beep(1400, 0.07),
+      done: (msg) => { this.closeWizard(); if (msg) this.toast(msg); },
+    });
+    this.touch();
+  }
+  closeWizard() { this.wiz = null; this.touch(); }
+
+  // ---------- rooms ----------
+  /** Room server: VITE_SERVER_URL when the site is hosted apart from it, otherwise the same host. */
+  get server() { return (HOSTED || location.origin).trim().replace(/\/+$/, '').replace(/^ws/, 'http').replace(/\/ws$/, ''); }
+  /** Free hosts sleep when idle. Knock as soon as the friends page opens so it is up by the time they press a button. */
+  wake() { if (HOSTED) fetch(this.server + '/health', { cache: 'no-store' }).catch(() => {}); }
+  setErr(s) { this.err = s; this.touch(); }
+  setCode(s) { this.code = cleanCode(s); this.touch(); }
+  connect(m) {
+    const { net } = this.app; this.setErr('Connecting'); clearTimeout(this.slow);
+    this.slow = setTimeout(() => { if (net.ws && !net.online) this.setErr('Waking the room server. This can take about a minute the first time.'); }, 3000);
+    net.connect(this.server.replace(/^http/, 'ws') + '/ws', { ...m, name: settings.name });
+  }
+  create() { this.code = ''; this.connect({ type: 'create', location: settings.location, time: settings.time }); }
+  join() { if (this.code.length !== 5) this.setErr(REASONS.short); else this.connect({ type: 'join', code: this.code }); }
+  invite(code) { this.code = cleanCode(code); this.show('join'); }
+  joined() { clearTimeout(this.slow); this.err = ''; this.code = ''; }
+  room() { if (this.app.state === 'menu' && ['join', 'home'].includes(this.name)) this.show('room'); else this.touch(); }
+  netError(reason) { clearTimeout(this.slow); this.app.net.close(); this.setErr(REASONS[reason] || 'The server refused that.'); }
+  netClosed(was) {
+    clearTimeout(this.slow);
+    this.err = was ? 'The connection to the room dropped. Join again with the same code.' : HOSTED ? 'Could not reach the room server. Wait a moment and try again.' : 'Could not reach the room server. Start it with "npm start" in the backend folder.';
+    if (was) { this.code = was.code; this.toast('Lost connection to the room'); }
+    if (this.app.state === 'menu') this.show('join');
+  }
+  leave() { const a = this.app; a.net.close(); for (const id of [...a.remotes.keys()]) a.dropRemote(id); a.drone.setColor(PILOT_COLORS[0]); a.respawn(true); this.show('home'); }
+  async copyInvite() { const u = `${location.origin}${location.pathname}?room=${this.app.net.room.code}`; try { await navigator.clipboard.writeText(u); this.toast('Invite link copied'); } catch { this.toast(u); } }
+}
+
+export const ui = new UI();
+
+export function useUI() { useSyncExternalStore(ui.subscribe, ui.snapshot); return ui; }
+
+/** Run on every simulator frame without re-rendering. For live readouts that write to the DOM directly. */
+export function useFrame(fn) {
+  const f = useRef(fn);
+  useEffect(() => { f.current = fn; });
+  useEffect(() => { const g = (dt) => f.current(dt); ui.frames.add(g); return () => ui.frames.delete(g); }, []);
+}
+
+import.meta.hot?.accept(() => location.reload());

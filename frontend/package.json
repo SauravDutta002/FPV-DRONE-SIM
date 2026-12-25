@@ -1,0 +1,24 @@
+{
+  "name": "kestrel-fpv",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --open",
+    "build": "vite build",
+    "preview": "vite preview --open",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/b612": "^5.3.1",
+    "@fontsource/b612-mono": "^5.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
+    "vite": "^8.4.6"
+  }
+}

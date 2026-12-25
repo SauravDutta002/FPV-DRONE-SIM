@@ -1,0 +1,77 @@
+# Kestrel FPV
+
+A browser FPV drone simulator. Fly with your own transmitter, a console controller or the keyboard, alone or with up to three friends.
+
+## Run it
+
+Needs Node 20 or newer, and Chrome or Edge.
+
+```
+cd frontend
+npm install
+npm run build
+
+cd ../backend
+npm install
+npm start
+```
+
+Open http://localhost:8787. The server hosts both the game and the multiplayer rooms.
+
+For development, run `npm start` in `backend` and `npm run dev` in `frontend`.
+
+## How it is built
+
+- `frontend`: React and Vite. React draws every screen (`src/App.jsx`, `src/ui`). The simulator (`src/game/sim.js`, three.js) runs outside React so the frame loop never waits for a render. They meet in `src/ui/store.js`.
+- `backend`: Node with `ws`. Rooms and flight data, in `server.js`.
+
+## Connect a transmitter
+
+1. Plug the radio in by USB and choose **USB Joystick (HID)** on its screen.
+2. Click the page and move a stick.
+3. Open **Transmitter**, press **Calibrate**, then assign an arm switch.
+
+Calibration is stored in the browser, separately for each radio.
+
+## Fly with friends
+
+One pilot presses **Fly with friends**, then **Make a room**. The others enter the five-character code or open the invite link. The host picks the location and starts races.
+
+- **Same computer:** open http://localhost:8787 in two windows.
+- **Different homes:** put it online, see below.
+- **Same Wi-Fi:** use the network address the server prints. Some browsers only allow controllers on HTTPS or localhost pages. If a transmitter is not detected there, use an HTTPS address.
+
+## Put it online: Vercel + Render
+
+The game goes on Vercel and the room server on Render. Both read from the same GitHub repository, so push this folder to one first.
+
+**1. Render (room server)**
+
+1. Choose **New > Blueprint** and pick the repository. Render reads `render.yaml` and sets everything up.
+2. It asks for `ALLOWED_ORIGINS`. Leave it empty for now.
+3. When it is live, copy its address, for example `https://kestrel-fpv-server.onrender.com`. Opening that address with `/health` on the end should show `"ok":true`.
+
+**2. Vercel (game)**
+
+1. Choose **Add New > Project** and pick the same repository.
+2. Set **Root Directory** to `frontend`.
+3. Under **Environment Variables**, add `VITE_SERVER_URL` with the Render address.
+4. Deploy. If you add or change the variable later, redeploy, because it is built into the site.
+
+**3. Lock it down (optional)**
+
+In Render, set `ALLOWED_ORIGINS` to your Vercel address, for example `https://kestrel.vercel.app`. Only that site can then open rooms. Separate several addresses with commas. `*` stands for part of a name, as in `https://kestrel-*.vercel.app`.
+
+Render's free plan sleeps when nobody is using it, so the first room after a quiet spell can take about a minute. The game wakes it when you open **Fly with friends**. Rooms live in memory: run a single instance, and expect a restart to close open rooms.
+
+## Changing the world
+
+`frontend/public/terrain.bin` holds the eroded mountains. After editing the shape in `src/world/terrain.js`, run `node tools/bake-terrain.mjs` in `frontend`. `tools/make_textures.py` rebuilds the surface textures.
+
+The skies in `public/sky` are rendered ahead of time. To change them, run `npm run dev`, open `/tools/bake-clouds.html`, and save each image under its preset name, such as `golden.webp`.
+
+Surface and plant scans are by [Poly Haven](https://polyhaven.com), released under CC0.
+
+## Tests
+
+`npm test` in `frontend` covers physics, courses, input, frame pacing and network playback. `npm test` in `backend` covers rooms.

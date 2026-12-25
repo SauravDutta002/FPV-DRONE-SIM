@@ -1,0 +1,283 @@
+import * as THREE from 'three';
+import { ATM, PRESETS, Shade, Sky, TIME, makeNoise, shareTextures } from '../render/atmosphere.js';
+import { loadScans } from '../render/scans.js';
+import { DroneModel } from '../render/drone.js';
+import { Post } from '../render/post.js';
+import { Terrain, HALF, WATER } from '../world/terrain.js';
+import { GRID, LOCATIONS, addColliders, buildFlora, buildGates, buildStructures, gateSolids } from '../world/layout.js';
+import { Ground, Grass } from '../world/ground.js';
+import { Forest } from '../world/forest.js';
+import { Gates, Structures, buildMaterials } from '../world/structures.js';
+import { CollisionWorld } from '../physics/colliders.js';
+import { Quad } from '../physics/quad.js';
+import { FlightController } from '../physics/fc.js';
+import { Input } from '../input/input.js';
+import { Race } from './race.js';
+import { Net, PILOT_COLORS } from '../net/net.js';
+import { Audio } from '../audio.js';
+import { settings, save } from '../settings.js';
+import { clamp, smoothstep } from '../core/math.js';
+import { Pacer } from '../core/pacer.js';
+import { ui } from '../ui/store.js';
+import { OSD } from '../ui/osd.js';
+
+const DT = 0.001;
+const QUALITY = {
+  low: { dpr: 0.8, samples: 0, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 60, detail: 0.5 },
+  medium: { dpr: 1, samples: 2, shadow: 1024, grass: 11000, radius: 27, bloom: true, trees: 85, detail: 0.8 },
+  high: { dpr: 1.5, samples: 4, shadow: 2048, grass: 30000, radius: 42, bloom: true, trees: 140, detail: 1.2 },
+  ultra: { dpr: 2, samples: 4, shadow: 4096, grass: 70000, radius: 62, bloom: true, trees: 220, detail: 1.8 },
+};
+
+const T0 = performance.now(), marks = [];
+const step = async (msg, k) => { marks.push(`${msg} ${Math.round(performance.now() - T0)}`); ui.progress(msg, k); await new Promise((r) => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r, 0); }); }); };
+
+/** The simulator: world, physics, cameras and frame loop. React only draws the interface around it. */
+export class Sim {
+  async init(canvas, osd) {
+    let r;
+    try { r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); } catch {
+      ui.progress('This browser could not start WebGL 2. Turn on hardware acceleration in the browser settings, then reload.'); return;
+    }
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.enabled = true; r.info.autoReset = false; r.debug.checkShaderErrors = import.meta.env.DEV;
+    this.scene = new THREE.Scene(); this.scene.fog = new THREE.FogExp2(0xffffff, 0.0005);
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.08, 5200);
+    await step('Loading the valley', 0.1);
+    const heights = fetch(import.meta.env.BASE_URL + 'terrain.bin').then((x) => { if (!x.ok) throw new Error('terrain.bin is missing'); return x.arrayBuffer(); }), scansP = loadScans(this.quality === 'low');
+    this.terrain = new Terrain(await heights); this.noise = makeNoise(); const shade = new Shade(this.terrain.H); shareTextures(this.noise, shade.tex);
+    await step('Planting forest', 0.35);
+    const structs = buildStructures(this.terrain), flora = buildFlora(this.terrain);
+    this.world = new CollisionWorld(this.terrain); addColliders(this.world, structs, flora);
+    await step('Laying ground', 0.5);
+    this.ground = new Ground(this.terrain, flora, this.noise, (this.scans = await scansP)); this.scene.add(this.ground.group);
+    await step('Raising structures', 0.7);
+    this.forest = new Forest(flora, r, this.noise, this.scans); this.scene.add(this.forest.group);
+    this.structs = new Structures(structs, buildMaterials(this.noise, this.scans)); this.scene.add(this.structs.group);
+    for (const g of [this.forest.group, this.ground.group]) { g.updateMatrixWorld(true); g.updateMatrixWorld = () => {}; }   // never moves
+    this.gatesView = new Gates(); this.scene.add(this.gatesView.group);
+    this.sun = new THREE.DirectionalLight(0xffffff, 3); this.sun.castShadow = true; this.fill = new THREE.PointLight(0xfff0dd, 0, 4, 1.6); this.scene.add(this.sun, this.sun.target, this.fill);
+    this.sky = new Sky(this.noise, shade); this.scene.add(this.sky.mesh);
+    await step('Building your quad', 0.82);
+    await document.fonts.load('800 40px "Archivo Variable"').catch(() => {});
+    this.drone = new DroneModel(PILOT_COLORS[0]); this.scene.add(this.drone.group);
+    this.ghostModel = new DroneModel('#dfe9e6'); this.ghostModel.group.traverse((o) => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity *= 0.3; o.material.depthWrite = false; o.castShadow = false; } }); this.ghostModel.group.visible = false; this.scene.add(this.ghostModel.group);
+    this.post = new Post(r, this.scene, this.camera);
+
+    this.quad = new Quad(); this.fc = new FlightController(); this.input = new Input(); this.net = new Net(); this.audio = new Audio(); this.audio.vol = settings.volume;
+    this.remotes = new Map(); this.env = { wind: [0, 0, 0], gust: 0, infiniteBattery: false };
+    this.state = 'menu'; this.armed = false; this.crashed = false; this.acc = 0; this.camPos = new THREE.Vector3(); this.menuT = 0.6; this.pacer = new Pacer(); this.lock = 0; this.fade = 0; this.board = new Map();
+    this.osd = new OSD(osd, this); this.ui = ui; ui.app = this;
+    if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) { window.app = this; this.marks = marks; }
+    this.applyTune(); this.applyQuality(); this.light(settings.time, await this.sky.load(settings.time)); this.setLocation(settings.location);
+    this.bind();
+    await step('Compiling shaders', 0.92);
+    this.placeMenuCamera(0); await this.precompile();
+    this.last = performance.now(); r.setAnimationLoop((t) => this.frame(t));
+    await step('Ready', 1); ui.loaded();
+    const code = new URLSearchParams(location.search).get('room'); if (code) ui.invite(code); else ui.show('home');
+    this.ready = true;
+  }
+
+  // ---------- configuration ----------
+  get quality() {
+    if (settings.quality !== 'auto') return settings.quality;
+    if (!this.guess) {
+      const gl = this.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), n = String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+      this.guess = /swiftshader|llvmpipe|basic render/i.test(n) ? 'low' : /RTX|RX [5-9]\d{3}|Apple M|Arc/i.test(n) ? 'high' : 'medium';
+    }
+    return this.guess;
+  }
+  applyQuality() {
+    const q = (this.q = QUALITY[this.quality]); this.pacer.reset();
+    this.sun.castShadow = q.shadow > 0; this.sun.shadow.mapSize.set(q.shadow || 512, q.shadow || 512); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
+    const c = this.sun.shadow.camera, e = (this.shadowR = q.shadow >= 4096 ? 95 : q.shadow >= 2048 ? 65 : 42); c.left = c.bottom = -e; c.right = c.top = e; c.near = 1; c.far = 700; c.updateProjectionMatrix(); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.06;
+    if (this.grass) { this.scene.remove(this.grass.mesh); this.grass.mesh.geometry.dispose(); this.grass.mesh.material.dispose(); this.grass = null; }
+    if (q.grass) { this.grass = new Grass(this.ground, this.noise, this.scans, q.grass, q.radius); this.scene.add(this.grass.mesh); }
+    this.post.configure(q); this.resize();
+  }
+  resize() { const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, this.q.dpr) * (this.q.dpr < 1 ? this.q.dpr : 1) * this.pacer.scale; this.renderer.setPixelRatio(d); this.renderer.setSize(w, h, false); this.post.size(w, h, d); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+  applyTune() { this.fc.pids = settings.pids; this.fc.rates = settings.rates; }
+  /** Build shader programs off the main thread, for the same target the composer renders to. */
+  precompile() { const r = this.renderer; r.setRenderTarget(this.post.main.target); const p = r.compileAsync(this.scene, this.camera).catch(() => {}); r.setRenderTarget(null); return p; }
+  async setTime(id) {
+    settings.time = id; const night = id === 'night', clouds = this.sky.load(id);
+    if (this.ready && night !== this.night) {
+      // Floodlights change every lit shader: compile that variant first, then switch without a stall
+      this.structs.setNight(night); const p = this.precompile(); this.structs.setNight(this.night); this.ui.toast('Changing the light');
+      await p;
+    }
+    const t = await clouds; if (settings.time !== id) { t.dispose(); return; }
+    this.light(id, t);
+  }
+  light(id, clouds) { const p = PRESETS[id]; this.sky.apply(p, clouds, this.scene, this.renderer, this.sun); this.night = id === 'night'; this.structs.setNight(this.night); this.post.bloom.strength = this.night ? 0.42 : 0.2; this.post.bloom.threshold = this.night ? 0.95 : 1.25; }
+  setLocation(id) {
+    const l = (this.loc = LOCATIONS.find((x) => x.id === id) || LOCATIONS[0]); settings.location = l.id;
+    this.world.clear('gate'); const g = buildGates(l, this.terrain); for (const x of g) for (const s of gateSolids(x)) this.world.add(s, 'gate');
+    this.gatesView.build(g); this.race = new Race(g, l.laps || 1); this.board.clear(); this.ghost = null;
+    try { this.ghost = JSON.parse(localStorage.getItem('kestrel.ghost.' + l.id)); } catch { /* none saved */ }
+    this.respawn(true);
+  }
+
+  // ---------- flight state ----------
+  respawn(fresh = false) {
+    const s = this.loc.spawn, o = ((this.net.id ?? 1) - 1.5) * GRID, x = s.x + o * Math.cos(s.yaw), z = s.z - o * Math.sin(s.yaw);
+    this.quad.reset([x, this.terrain.surface(x, z) + 0.105, z], s.yaw); this.fc.reset(); this.race.reset(); this.armed = false; this.crashed = false; this.low = 0; this.flip = 0; this.flown = 0; this.rec = []; this.cut = 2; this.fade = fresh ? 0 : 0.7; this.chase = null; this.noArm = 0.25;
+  }
+  get radio() { return this.input.source === 'radio'; }
+  get mode() { return this.radio ? settings.modeRadio : settings.modeKeys; }
+  set mode(m) { settings[this.radio ? 'modeRadio' : 'modeKeys'] = m; save(); }
+  get spring() { return !this.radio || this.input.cfg?.springThrottle; }
+  get assist() { return this.spring && this.mode !== 'acro'; }
+
+  arm(on) {
+    if (on === this.armed) return;
+    if (on) {
+      if (this.crashed || this.lock > 0 || this.noArm > 0) return;
+      if (!this.spring && this.input.sticks.throttle > 0.06) { this.ui.toast('Lower the throttle to arm'); return; }
+      this.fc.reset(); this.audio.beep(1500, 0.06); this.audio.beep(1900, 0.09, 0.12, 0.09);
+    } else this.audio.beep(900, 0.12);
+    this.armed = on;
+  }
+  crash(v) { if (this.crashed) return; this.crashed = true; this.armed = false; this.crashT = 0; this.audio.hit(v); }
+
+  fly() { this.audio.start(); this.audio.setVolume(settings.volume); this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.osd.show(true); this.respawn(); save(); }
+  pause() { if (this.state !== 'fly') return; this.state = 'pause'; this.input.capture = false; this.audio.update(this.quad, 0, 0, false); this.ui.show('pause'); }
+  resume() { this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.last = performance.now(); }
+  toMenu() { this.state = 'menu'; this.input.capture = false; this.osd.show(false); this.audio.update(this.quad, 0, 0, false); this.respawn(true); this.lock = 0; this.ui.show(this.net.online ? 'room' : 'home'); }
+
+  bind() {
+    addEventListener('resize', () => this.resize());
+    addEventListener('pointerdown', () => this.ctxResume()); addEventListener('blur', () => { if (this.state === 'fly' && !this.net.online && !this.radio) this.pause(); });
+    this.input.addEventListener('device', ({ detail }) => { this.ui.device(); if (detail) this.ui.toast(`${this.input.name} connected`); else if (this.ready) { this.ui.toast('Controller disconnected'); if (this.state === 'fly') { this.arm(false); this.pause(); } } });
+    this.input.addEventListener('key', ({ detail: k }) => {
+      if (k === 'Escape') { if (this.state === 'fly') this.pause(); else if (this.state === 'pause' && this.ui.name === 'pause') this.resume(); else this.ui.back(); return; }
+      if (this.state !== 'fly') return;
+      if (k === 'KeyR') this.reset(); if (k === 'KeyC') this.nextCamera(); if (k === 'KeyM') this.nextMode(); if (k === 'Space') { this.manual = this.armed; this.arm(!this.armed); } if (k === 'KeyH') this.osd.toggle();
+    });
+    this.input.addEventListener('switch', ({ detail: d }) => {
+      if (this.state !== 'fly') return;
+      if (d.f === 'arm') { if (!d.toggle) { this.arm(d.value === 1); } else if (d.value === 1 && d.was !== null) { this.manual = this.armed; this.arm(!this.armed); } }
+      if (d.f === 'mode') { if (d.toggle) { if (d.value && d.was !== null) this.nextMode(); } else settings.modeRadio = ['angle', 'horizon', 'acro'][d.value]; }
+      if (d.f === 'reset' && d.value === 1 && d.was !== null) this.reset();
+    });
+    const n = this.net;
+    n.addEventListener('joined', () => { this.ui.joined(); this.respawn(true); this.drone.setColor(PILOT_COLORS[n.id]); });
+    n.addEventListener('room', ({ detail: m }) => {
+      if (m.location !== this.loc.id) { this.setLocation(m.location); } if (m.time !== settings.time) this.setTime(m.time);
+      for (const id of [...this.remotes.keys()]) if (!m.pilots.some((p) => p.id === id)) this.dropRemote(id);
+      this.ui.room(m);
+    });
+    n.addEventListener('error', ({ detail: m }) => this.ui.netError(m.reason));
+    n.addEventListener('closed', ({ detail }) => { for (const id of [...this.remotes.keys()]) this.dropRemote(id); this.ui.netClosed(detail.was); });
+    n.addEventListener('race', ({ detail: m }) => { if (this.state !== 'fly') this.fly(); this.board.clear(); this.ui.touch(); this.respawn(); this.lock = m.delay / 1000; this.lit = 9; });
+    n.addEventListener('lap', ({ detail: m }) => { const e = this.board.get(m.id) || { laps: 0, best: Infinity, total: null }; e.laps = m.lap; e.best = Math.min(e.best, m.time); e.total = m.total; this.board.set(m.id, e); this.ui.touch(); });
+  }
+  ctxResume() { if (this.audio.ctx?.state === 'suspended') this.audio.ctx.resume(); }
+  dropRemote(id) { const r = this.remotes.get(id); if (!r) return; this.scene.remove(r.group); r.dispose(); this.remotes.delete(id); this.audio.drop(id); this.osd.dropTag(id); }
+  reset() { if (this.lock > 0) return; this.manual = false; this.respawn(); }
+  nextCamera() { const l = ['fpv', 'chase', 'ground']; settings.camera = l[(l.indexOf(settings.camera) + 1) % 3]; this.cut = 2; this.chase = null; save(); this.ui.toast({ fpv: 'FPV camera', chase: 'Chase camera', ground: 'Line of sight' }[settings.camera]); }
+  nextMode() { const l = ['angle', 'horizon', 'acro']; this.mode = l[(l.indexOf(this.mode) + 1) % 3]; }
+
+  simulate(dt) {
+    const { quad: q, fc, input, env, race } = this, s = { ...input.sticks }, W = settings.wind;
+    env.wind[0] = W * 0.8; env.wind[2] = W * 0.55; env.gust = W * 0.35; env.infiniteBattery = settings.infinite;
+    this.noArm -= dt;
+    if (this.lock > 0) { this.lock -= dt; const n = Math.ceil(this.lock); if (n < this.lit && n <= 3) { this.lit = n; this.audio.beep(n > 0 ? 880 : 1760, n > 0 ? 0.12 : 0.45, 0.2); } if (this.lock <= 0) this.goT = 1; }
+    // Without an arm switch the quad arms itself once the throttle has been low for a moment
+    const sw = input.cfg?.arm && this.radio, ready = this.spring || s.throttle < 0.04;
+    this.low = ready ? this.low + dt : 0;
+    if (!this.armed && !this.crashed && this.lock <= 0) {
+      if (sw && !input.cfg.arm.toggle) { if (input.prev.arm === 1 && ready) this.arm(true); } else if (!this.manual && this.low > 0.4) this.arm(true);
+    }
+    if (this.spring && !this.assist) s.throttle = s.throttle < 0.5 ? s.throttle * 0.4 : 0.2 + (s.throttle - 0.5) * 1.6;
+    this.acc = Math.min(this.acc + dt, 0.06);
+    q.impact = 0; const mode = this.mode, alt = this.assist, dead = q.soc <= 0;
+    while (this.acc >= DT) {
+      this.acc -= DT;
+      q.step(DT, this.armed && !dead ? fc.update(DT, s, q, mode, alt) : null, this.world, env);
+      const e = this.crashed ? null : race.update(DT, q.p); if (e) this.raceEvent(e);
+      if (q.p[1] < WATER + 0.02 && this.terrain.height(q.p[0], q.p[2]) < WATER) { this.crash(4); q.v[0] *= 0.99; q.v[2] *= 0.99; q.v[1] = q.v[1] * 0.97 + 0.004; }
+    }
+    if (q.impact > 0.8 && !this.crashed) { if (settings.damage && q.impact > 7.5) this.crash(q.impact); else { const now = performance.now(); if (now - (this.hitAt || 0) > 120) { this.hitAt = now; this.audio.hit(q.impact * 0.5); } } }
+    this.flip = q.touching && q.r[4] < 0.35 ? this.flip + dt : 0; if (this.flip > 1.2) this.crash(1);
+    if (this.armed) this.flown += dt;
+    if (this.crashed) { this.crashT += dt; if (settings.respawn && this.crashT > 2) this.reset(); }
+    this.edge = Math.max(Math.abs(q.p[0]), Math.abs(q.p[2])) - (HALF - 160); if (this.edge > 130) this.reset();
+    if (race.running) { this.recT = (this.recT || 0) + dt; if (this.recT > 0.05) { this.recT = 0; this.rec.push([+race.lapTime.toFixed(3), ...q.p.map((v) => +v.toFixed(2)), ...q.q.map((v) => +v.toFixed(3))]); } }
+  }
+
+  raceEvent(e) {
+    if (e.type === 'start') { this.audio.gate(); this.rec = []; this.osd.flash('Go'); return; }
+    if (e.type === 'gate') { this.audio.gate(); this.osd.split(e); return; }
+    this.audio.lap(); const id = this.loc.id, old = settings.bests[id], best = !old || e.time < old; this.osd.lap(e, old);
+    if (best) { settings.bests[id] = +e.time.toFixed(3); save(); this.ghost = this.rec; try { localStorage.setItem('kestrel.ghost.' + id, JSON.stringify(this.rec)); } catch { /* storage full */ } }
+    this.rec = []; this.net.send({ type: 'lap', time: e.time, lap: e.lap, total: e.total });
+  }
+
+  // ---------- view ----------
+  placeMenuCamera(dt) {
+    this.menuT += dt * 0.07; const p = this.quad.p, a = this.loc.spawn.yaw + 0.55 + Math.sin(this.menuT) * 0.55, c = this.camera, asp = c.aspect, r = asp < 1 ? 0.82 : 0.62;
+    const f = this.loc.id === 'summit' ? Math.PI : 0; const x = p[0] + Math.sin(a) * r, z = p[2] + Math.cos(a) * r;
+    c.position.set(x, p[1] + 0.19 + 0.03 * Math.sin(this.menuT * 1.7), z); c.fov = 46; c.near = 0.04; c.updateProjectionMatrix(); c.lookAt(p[0], p[1] + 0.055, p[2]);
+    // Slide the subject right of the menu column
+    if (asp > 1) c.rotateY(0.27); else c.rotateX(-0.2);
+  }
+  placeCamera(dt) {
+    const c = this.camera, q = this.quad, v = settings.camera, d = this.drone.group; c.near = v === 'ground' ? 0.3 : 0.08;
+    const R = this._q ||= new THREE.Quaternion(), V = this._v ||= new THREE.Vector3();
+    if (v === 'fpv') {
+      c.fov = settings.fov; c.quaternion.copy(d.quaternion).multiply(R.setFromAxisAngle(V.set(1, 0, 0), settings.tilt * Math.PI / 180));
+      const k = this.armed ? 0.0005 + q.propwash * 0.004 : 0; c.quaternion.multiply(R.set((Math.random() - 0.5) * k, (Math.random() - 0.5) * k, (Math.random() - 0.5) * k, 1).normalize());
+      c.position.copy(d.position).add(V.set(0, 0.03, -0.085).applyQuaternion(d.quaternion));
+    } else if (v === 'chase') {
+      c.fov = 68; const yaw = Math.atan2(q.r[2], q.r[8]), sp = Math.hypot(...q.v);
+      this.chase ||= { yaw, back: 1.5 }; let e = yaw - this.chase.yaw; e = Math.atan2(Math.sin(e), Math.cos(e)); this.chase.yaw += e * (1 - Math.exp(-dt * 5)); this.chase.back += (1.35 + sp * 0.028 - this.chase.back) * (1 - Math.exp(-dt * 4));
+      const b = this.chase.back; c.position.set(q.p[0] + Math.sin(this.chase.yaw) * b, q.p[1] + 0.42 + b * 0.06, q.p[2] + Math.cos(this.chase.yaw) * b);
+      c.position.y = Math.max(c.position.y, this.terrain.surface(c.position.x, c.position.z) + 0.25); c.lookAt(q.p[0] - Math.sin(this.chase.yaw) * 1.2, q.p[1] + 0.12, q.p[2] - Math.cos(this.chase.yaw) * 1.2);
+    } else {
+      const s = this.loc.spawn, x = s.x + Math.sin(s.yaw) * 5, z = s.z + Math.cos(s.yaw) * 5; c.position.set(x, this.terrain.surface(x, z) + 1.75, z); c.lookAt(d.position); c.fov = clamp(1500 / (c.position.distanceTo(d.position) + 18), 7, 60);
+    }
+    c.updateProjectionMatrix();
+  }
+
+  frame(now) {
+    const raw = Math.max(0, (now - this.last) / 1000), dt = Math.min(raw, 0.1); this.last = now; TIME.value += dt; ATM.aSky.value[1] = TIME.value;
+    this.input.poll(dt); if (this.state === 'fly') this.simulate(dt);
+    const q = this.quad, d = this.drone; d.group.position.set(...q.p); d.group.quaternion.set(...q.q);
+    d.update(dt, (q.m[0] + q.m[1] + q.m[2] + q.m[3]) / 4);
+    const flying = this.state !== 'menu', fpv = flying && settings.camera === 'fpv'; d.group.visible = !fpv;
+    if (flying) this.placeCamera(dt); else this.placeMenuCamera(dt);
+
+    // Everyone else
+    const cam = this.camera, t = performance.now() / 1000;
+    if (this.net.online) for (const [id, tr] of this.net.tracks) {
+      const s = tr.sample(t); if (!s || id === this.net.id) continue; let m = this.remotes.get(id);
+      if (!m) { m = new DroneModel(PILOT_COLORS[id % 4]); this.remotes.set(id, m); this.scene.add(m.group); }
+      m.group.position.set(...s.p); m.group.quaternion.set(...s.q); m.update(dt, s.flags & 1 ? 900 + s.thr * 2200 : 0);
+      const dist = m.group.position.distanceTo(cam.position); this.audio.remote(id, dist, ((m.dist ?? dist) - dist) / Math.max(dt, 0.001), s.thr, (s.flags & 1) && this.state === 'fly'); m.dist = dist; m.crashed = !!(s.flags & 2);
+      m.group.scale.setScalar(clamp(dist / 28, 1, 6));   // stay visible at range
+    }
+    if (this.state !== 'pause') this.net.update(dt, q, this.fc.throttle, (this.armed ? 1 : 0) | (this.crashed ? 2 : 0)); else this.net.update(dt, { p: q.p, q: q.q, v: [0, 0, 0] }, 0, 0);
+    const G = this.ghost, gm = this.ghostModel.group; gm.visible = !!(flying && settings.ghost && G?.length && this.race.running && !this.net.online);
+    if (gm.visible) { const lt = this.race.lapTime; if (!this.gi || G[this.gi]?.[0] > lt) this.gi = 0; while (this.gi < G.length - 2 && G[this.gi + 1][0] < lt) this.gi++; const a = G[this.gi], b = G[this.gi + 1] || a, k = clamp((lt - a[0]) / ((b[0] - a[0]) || 1)); gm.position.set(a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k); (this._a ||= new THREE.Quaternion()).set(...a.slice(4)).normalize(); gm.quaternion.set(...b.slice(4)).normalize().slerp(this._a, 1 - k); this.ghostModel.update(dt, 1800); if (gm.position.distanceTo(cam.position) < 0.8) gm.visible = false; }
+
+    // World follows the camera
+    const cp = cam.position; this.sky.mesh.position.copy(cp); this.ground.update(cp, this.q.detail); this.forest.update(cp, this.q.trees); this.grass?.update(cp, cp.y - this.terrain.height(cp.x, cp.z)); this.structs.update(dt); this.gatesView.update(this.race.done ? -1 : this.race.next, TIME.value, this.night);
+    const menu = !flying; this.fill.intensity = menu ? (this.night ? 0.3 : 0.55) : 0; if (menu) this.fill.position.set(cp.x, cp.y + 0.35, cp.z); const f = (this._f ||= new THREE.Vector3()); cam.getWorldDirection(f); const e = menu ? 14 : this.shadowR, S = this.sun.shadow.camera; if (S.right !== e) { S.left = S.bottom = -e; S.right = S.top = e; S.updateProjectionMatrix(); }
+    f.y = 0; f.normalize().multiplyScalar(menu ? 1 : e * 0.6).add(cp); const tx = 2 * e / this.sun.shadow.mapSize.x * 8; f.set(Math.round(f.x / tx) * tx, Math.round(f.y / tx) * tx, Math.round(f.z / tx) * tx);
+    this.sun.target.position.copy(f); this.sun.position.copy(f).addScaledVector(this.sky.sunDir, 350);
+
+    if (this.state === 'fly') { const a = Math.hypot(...q.v); this.audio.update(q, settings.camera === 'ground' ? 0 : a, this.fc.throttle, true); this.osd.update(dt); }
+    this.ui.tick(dt);
+    this.fade = Math.max(0, this.fade - dt * 3.5);
+    const home = this.loc.spawn, range = Math.hypot(q.p[0] - home.x, q.p[2] - home.z), an = fpv ? settings.analog : 0;
+    this.renderer.info.reset();
+    this.post.render(dt, { cut: this.cut-- > 0 || menu, blur: fpv ? settings.blur : settings.blur * 0.4, lens: fpv ? 0.16 : 0, analog: an, noise: an ? clamp(smoothstep(350, 1700, range) * 0.75 + (this.crashed ? 0.35 : 0) + smoothstep(40, 130, this.edge ?? -1) + 0.03) : 0, fade: this.fade });
+    this.cut = Math.max(this.cut, 0); this.pace(raw);
+  }
+
+  get fps() { return this.pacer.fps; }
+  pace(dt) { if (this.pacer.step(dt, settings.scaleAuto)) this.resize(); }
+}
+
+import.meta.hot?.accept(() => location.reload());
