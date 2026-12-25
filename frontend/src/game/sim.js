@@ -83,9 +83,9 @@ export class Sim {
 
   // ---------- maps ----------
   async fetchMap(id) {
-    const get = async (f, as = 'arrayBuffer') => { const r = await fetch(import.meta.env.BASE_URL + f); if (!r.ok) throw new Error(f + ' is missing'); return r[as](); };
+    const get = async (f, as = 'arrayBuffer') => { const r = await fetch(`${import.meta.env.BASE_URL}${f}?v=${__VERSIONS__[id]}`); if (!r.ok) throw new Error(f + ' is missing'); return r[as](); };
     if (id === 'valley') return { heights: await get('terrain.bin') };
-    const [heights, data, far, flow] = await Promise.all([get(`maps/${id}.bin`), get(`maps/${id}.json`, 'json'), get(`maps/${id}-far.bin`), MAPS[id].river ? get(`maps/${id}-flow.bin`) : null]); if (flow) data.flow = new Uint8Array(flow); if (MAPS[id].levels) data.levels = await get(`maps/${id}-level.bin`); if (MAPS[id].photo) { data.photo = await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}maps/${id}-photo.webp`); data.photo.flipY = false; data.photo.anisotropy = 4; } return { heights, data, far };
+    const [heights, data, far, flow] = await Promise.all([get(`maps/${id}.bin`), get(`maps/${id}.json`, 'json'), get(`maps/${id}-far.bin`), MAPS[id].river ? get(`maps/${id}-flow.bin`) : null]); if (flow) data.flow = new Uint8Array(flow); if (MAPS[id].levels) data.levels = await get(`maps/${id}-level.bin`); if (MAPS[id].photo) { data.photo = await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}maps/${id}-photo.webp?v=${__VERSIONS__[id]}`); data.photo.flipY = false; data.photo.anisotropy = 4; } return { heights, data, far };
   }
   /** Build everything that stands on one map, replacing the last one. */
   async buildWorld(id, src, k0) {

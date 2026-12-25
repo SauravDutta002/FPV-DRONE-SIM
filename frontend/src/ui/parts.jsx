@@ -41,7 +41,7 @@ export function Places({ current, disabled }) {
   useEffect(() => { list.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [current]);
   return <ul className="places" ref={list}>{LOCATIONS.map((l) => <li key={l.id}>
     <button aria-pressed={l.id === current} disabled={disabled} onClick={() => ui.setLocation(l.id)}>
-      <img src={`${import.meta.env.BASE_URL}places/${l.id}.webp`} alt="" width="480" height="288" /><b>{l.name}</b>{l.kind === 'race' && <em>{settings.bests[l.id] ? fmt(settings.bests[l.id]) : 'Race'}</em>}
+      <img src={`${import.meta.env.BASE_URL}places/${l.id}.webp?v=${__VERSIONS__[`places/${l.id}.webp`]}`} alt="" width="480" height="288" /><b>{l.name}</b>{l.kind === 'race' && <em>{settings.bests[l.id] ? fmt(settings.bests[l.id]) : 'Race'}</em>}
     </button></li>)}</ul>;
 }
 
