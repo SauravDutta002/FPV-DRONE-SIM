@@ -3,8 +3,10 @@ import { clamp, fbm, lerp, noise2, ridged, smoothstep } from '../core/math.js';
 export const CELLS = 700;
 /** Every map is a 700 x 700 grid. scale: height units of the file. haze: air density against the valley map. */
 export const MAPS = {
-  valley: { id: 'valley', size: 2800, file: 'terrain.bin', mask: 1400, haze: 1, falloff: 0.0042 },
+  valley: { id: 'valley', size: 2800, file: 'terrain.bin', mask: 1400, water: true, haze: 1, falloff: 0.0042 },
   mussoorie: { id: 'mussoorie', size: 5200, file: 'maps/mussoorie.bin', mask: 2048, town: true, haze: 0.13, falloff: 0.0011 },
+  rishikesh: { id: 'rishikesh', size: 5200, file: 'maps/rishikesh.bin', mask: 2048, town: true, water: true, river: true, haze: 0.17, falloff: 0.0016 },
+  raiwala: { id: 'raiwala', size: 5200, file: 'maps/raiwala.bin', mask: 2048, town: true, water: true, river: true, haze: 0.2, falloff: 0.0018 },
   shimla: { id: 'shimla', size: 5200, file: 'maps/shimla.bin', mask: 2048, town: true, haze: 0.13, falloff: 0.0011 },
 };
 // Live bindings: useMap() switches every importer to the new map's dimensions

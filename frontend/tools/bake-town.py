@@ -1,7 +1,7 @@
 """Builds public/maps/<town>.{bin,json} from open geodata.
 
   python -m venv env && env/Scripts/pip install numpy scipy pillow rasterio
-  env/Scripts/python tools/bake-town.py [cache folder] [mussoorie] [shimla]
+  env/Scripts/python tools/bake-town.py [cache folder] [mussoorie] [shimla] [rishikesh] [raiwala]
 
 Elevation: Terrain Tiles on AWS. Roads, rail, buildings: OpenStreetMap contributors (ODbL).
 Mussoorie buildings: Microsoft Global ML Building Footprints (ODbL). Land cover: ESA WorldCover 2021 (CC BY 4.0).
@@ -11,7 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np, rasterio
 from PIL import Image
 from rasterio.windows import from_bounds
-from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates
+from scipy.ndimage import binary_closing, binary_dilation, distance_transform_edt, gaussian_filter, gaussian_filter1d, label, map_coordinates
+from scipy.spatial import cKDTree
 
 CELLS, HALF = 700, 2600.0
 N, STEP = CELLS + 1, 2 * HALF / CELLS
@@ -19,6 +20,9 @@ RINGS, SIDE, FAR = 80, 160, 130000.0
 # buildings: where footprints come from. flat: levelled places [x, z, radius, fade]
 TOWNS = {
     'mussoorie': dict(lat=30.4560, lon=78.0780, buildings='ms', flat=[[-345, -418, 20, 22], [1707, -834, 16, 22], [-1305, -400, 9, 12]]),
+    # river: the waterway that runs through. Heights are measured from its surface, with its gentle fall taken out
+    'rishikesh': dict(lat=30.11479, lon=78.31404, buildings='osm', flat=[[1240, -1115, 14, 14]], river='Ganges'),
+    'raiwala': dict(lat=30.03112, lon=78.23434, buildings='osm', flat=[[1395, 20, 14, 14]], river='Ganges'),
     'shimla': dict(lat=31.1035, lon=77.1605, buildings='osm', flat=[[1392, -128, 26, 24], [1440, -112, 24, 24], [1476, -92, 20, 18], [-1814, -29, 48, 30], [2200, 292, 24, 24]]),
 }
 ROADS = {'trunk': 8, 'primary': 7.5, 'secondary': 7, 'tertiary': 6, 'unclassified': 5, 'residential': 4.5, 'living_street': 5.5, 'service': 4, 'pedestrian': 6, 'track': 3, 'footway': 2, 'path': 1.6, 'steps': 2}
@@ -65,7 +69,7 @@ def landcover(t, half, res, name):
 
 def overpass(t, name):
     la1, lo0 = to_ll(t, -HALF, -HALF); la0, lo1 = to_ll(t, HALF, HALF); b = f'{la0},{lo0},{la1},{lo1}'
-    q = f'[out:json][timeout:70];(way["building"]({b});relation["building"]({b});way["highway"]({b});way["railway"]({b});way["aerialway"]({b});node["name"]({b});way["name"]({b}););out geom tags;'
+    q = f'[out:json][timeout:70];(way["building"]({b});relation["building"]({b});way["highway"]({b});way["railway"]({b});way["aerialway"]({b});way["waterway"="river"]({b});node["name"]({b});way["name"]({b}););out geom tags;'
     return json.load(open(cached(f'osm_{name}.json', lambda: fetch('https://overpass-api.de/api/interpreter', urllib.parse.urlencode({'data': q}).encode()).read()), encoding='utf8'))['elements']
 
 def footprints(t, name):
@@ -102,55 +106,85 @@ def simplify(P, tol=.8):
     d = np.abs(q[:, 0] * (b - a)[1] - q[:, 1] * (b - a)[0]) / L if L > 1e-6 else np.hypot(*q.T); i = int(d.argmax()) + 1
     return np.vstack([simplify(P[:i + 1], tol)[:-1], simplify(P[i:], tol)]) if d[i - 1] > tol else np.array([a, b])
 
+def river(t, H, E, line, cover):
+    """Cuts the river into the terrain. Returns heights above its surface, the level at each point, and which way it flows."""
+    run = [line(e) for e in E if e['type'] == 'way' and e.get('tags', {}).get('waterway') == 'river' and t['river'] in (e['tags'].get('name:en', '') + e['tags'].get('name', '') + 'Ganges' * ('Gang' in e['tags'].get('name:en', '')))]
+    pts = np.vstack([np.column_stack([np.interp(np.arange(0, s[-1], 6.0), s, P[:, k]) for k in (0, 1)]) for P in run for s in [np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]]]); pts = pts[(np.abs(pts) < HALF + 400).all(1)]
+    ij = lambda v: np.clip(np.round((v + HALF) / STEP).astype(int), 0, N - 1); core = np.zeros((N, N), bool); q = pts[(np.abs(pts) < HALF).all(1)]; core[ij(q[:, 1]), ij(q[:, 0])] = True
+    wet = binary_closing(cover == 80, iterations=1) | binary_dilation(core, iterations=3); lab, _ = label(wet, np.ones((3, 3))); keep = np.unique(lab[core]); wet = np.isin(lab, keep[keep > 0])
+    g = np.arange(N) * STEP - HALF; X, Z = np.meshgrid(g, g); A = np.column_stack([X[wet], Z[wet], np.ones(wet.sum())]); k = np.linalg.lstsq(A, H[wet], rcond=None)[0]
+    for _ in range(4): d = A @ k - H[wet]; ok = np.abs(d) < 2.5 * d.std(); k = np.linalg.lstsq(A[ok], H[wet][ok], rcond=None)[0]
+    plane = X * k[0] + Z * k[1] + k[2]; res = np.where(wet, H - plane, 0); W = wet.astype(float); out = distance_transform_edt(~wet) * STEP; deep = distance_transform_edt(wet) * STEP
+    # What is left of the river's own ups and downs, spread outward and faded away from the banks
+    R = gaussian_filter(res, 14) / np.maximum(gaussian_filter(W, 14), 1e-3); R2 = gaussian_filter(res, 45) / np.maximum(gaussian_filter(W, 45), 1e-4); R = np.where(gaussian_filter(W, 14) > .02, R, R2); h = H - plane - gaussian_filter(R, 4) * np.clip(1 - out / 900, 0, 1)
+    h = np.where(wet, -np.minimum(5.5, .3 + deep * .085), np.maximum(h, .3 + np.minimum(out * .045, 3.5))); near = np.clip(1 - out / 26, 0, 1); h = np.where(wet, h, h * (1 - near * .6) + np.minimum(h, .5 + out * .22) * near * .6)
+    tan = np.gradient(gaussian_filter1d(pts, 12, axis=0), axis=0); c = 176; u = (np.arange(c) + .5) / c * 2 * HALF - HALF; FX, FZ = np.meshgrid(u, u); _, i = cKDTree(pts).query(np.column_stack([FX.ravel(), FZ.ravel()]), k=6); d = tan[i].mean(1); d /= np.maximum(np.hypot(*d.T)[:, None], 1e-6)
+    width = map_coordinates(gaussian_filter(np.where(wet, deep, 0), 5), [(FZ.ravel() + HALF) / STEP, (FX.ravel() + HALF) / STEP], order=1, mode='nearest'); fast = np.clip(1.25 - width / 45, .15, 1); flow = np.column_stack([d[:, 0] * .5 + .5, d[:, 1] * .5 + .5, fast]); flow = (flow * 255).round().astype(np.uint8)
+    print('  river', int(wet.sum() * STEP * STEP / 1e4), 'ha, falls', round(float(np.ptp(plane[wet])), 1), 'm across the map, leftover', round(float(res[wet].std()), 1), 'm')
+    return h, wet, out, k, flow
+
 def bake(name):
     t = TOWNS[name]; g = np.arange(N) * STEP - HALF; X, Z = np.meshgrid(g, g)
-    H = gaussian_filter(elevation(t, X, Z, 14, 3), .6); base = float(np.floor(H.min() - 25)); H -= base
-    E = overpass(t, name); line = lambda e: np.column_stack(to_xz(t, [p['lat'] for p in e['geometry']], [p['lon'] for p in e['geometry']])); at = lambda x, z: map_coordinates(H, [(np.asarray(z) + HALF) / STEP, (np.asarray(x) + HALF) / STEP], order=1, mode='nearest')
-    ways = [e for e in E if e['type'] == 'way' and 'geometry' in e]
-    roads = [[ROADS[e['tags']['highway']], line(e), e['tags'].get('tunnel') == 'yes'] for e in ways if e.get('tags', {}).get('highway') in ROADS]
-    rail = [[3.2, line(e), e['tags'].get('tunnel') == 'yes'] for e in ways if e.get('tags', {}).get('railway') == 'narrow_gauge']
+    H = gaussian_filter(elevation(t, X, Z, 14, 3), .6); E = overpass(t, name); cover = landcover(t, HALF, N, 'cover_' + name).copy(); k = None; wet = np.zeros((N, N), bool)
+    line = lambda e: np.column_stack(to_xz(t, [p['lat'] for p in e['geometry']], [p['lon'] for p in e['geometry']])); at = lambda x, z: map_coordinates(H, [(np.asarray(z) + HALF) / STEP, (np.asarray(x) + HALF) / STEP], order=1, mode='nearest')
+    if t.get('river'):
+        H, wet, bank, k, flow = river(t, H, E, line, cover); base = float(k[2])
+        # The other rivers here are broad beds of stones, nearly dry outside the monsoon
+        dry = [line(e) for e in E if e['type'] == 'way' and e.get('tags', {}).get('waterway') == 'river' and 'Gang' not in e['tags'].get('name:en', e['tags'].get('name', ''))]
+        if dry:
+            P = np.vstack([np.column_stack([np.interp(np.arange(0, s[-1], 5.0), s, p[:, j]) for j in (0, 1)]) for p in dry for s in [np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]]]); d, _ = cKDTree(P).query(np.column_stack([X.ravel(), Z.ravel()])); d = d.reshape(N, N) + gaussian_filter(np.random.default_rng(4).normal(size=(N, N)), 5) * 130
+            H = np.where(wet, H, np.maximum(H - 3.4 * np.clip((62 - d) / 34, 0, 1), .3)); cover[(d < 46) & ~wet & (cover != 50)] = 61
+    else: base = float(np.floor(H.min() - 25)); H -= base
+    bed = H.copy(); ways = [e for e in E if e['type'] == 'way' and 'geometry' in e]
+    roads = [[ROADS[e['tags']['highway']], line(e), e['tags'].get('tunnel') == 'yes'] for e in ways if e.get('tags', {}).get('highway') in ROADS and 'bridge' not in e['tags']]
+    rail = [[3.2, line(e), e['tags'].get('tunnel') == 'yes', 'bridge' in e['tags']] for e in ways if e.get('tags', {}).get('railway') in ('narrow_gauge', 'rail')]
+    spans = [[e['tags'].get('name:en') or e['tags'].get('name', ''), 'rail' if 'railway' in e['tags'] else 'road', ROADS.get(e['tags'].get('highway'), 2), line(e)] for e in ways if 'bridge' in e.get('tags', {}) and e['tags'].get('railway') != 'construction']
     # Bench each road and track into the hillside, at a height smoothed along its length
     W, T = np.zeros((N, N)), np.zeros((N, N))
-    for w, P, tunnel in roads + rail:
-        if w < 3 or tunnel or len(P) < 2: continue
+    for w, P, tunnel, *over in roads + rail:
+        if w < 3 or tunnel or any(over) or len(P) < 2: continue
         s = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; q = np.arange(0, s[-1], 3.0); x, z = np.interp(q, s, P[:, 0]), np.interp(q, s, P[:, 1])
         for a, b, y in zip(x, z, gaussian_filter1d(at(x, z), 9, mode='nearest')):
             i, j = (a + HALF) / STEP, (b + HALF) / STEP
             for jj in range(max(0, int(j) - 1), min(N, int(j) + 3)):
                 for ii in range(max(0, int(i) - 1), min(N, int(i) + 3)):
-                    k = max(0, 1 - max(0, math.hypot(ii - i, jj - j) * STEP - w * .6) / 9) ** 2; W[jj, ii] += k; T[jj, ii] += k * y
+                    m = max(0, 1 - max(0, math.hypot(ii - i, jj - j) * STEP - w * .6) / 9) ** 2; W[jj, ii] += m; T[jj, ii] += m * y
     H = np.where(W > 0, H + (T / np.maximum(W, 1e-9) - H) * np.minimum(1, W), H)
     for x, z, r, f in t['flat']:
-        D = np.hypot(X - x, Z - z); k = np.clip((D - r) / f, 0, 1); k = k * k * (3 - 2 * k); H = at([x], [z])[0] * (1 - k) + H * k
-    span = float(H.max()) + 1; hs = span / 65535
-    cover = landcover(t, HALF, N, 'cover_' + name)
-    with open(f'public/maps/{name}.bin', 'wb') as f: f.write((H / hs).round().astype('<u2').tobytes()); f.write(cover.tobytes())
+        D = np.hypot(X - x, Z - z); m = np.clip((D - r) / f, 0, 1); m = m * m * (3 - 2 * m); H = at([x], [z])[0] * (1 - m) + H * m
+    if k is not None:
+        H = np.where(wet, bed, np.maximum(H, .3)); cover[wet] = 80; cover[(cover == 80) & ~wet] = 60
+        cover[~wet & (((cover == 60) & (bank < 420)) | (bank < 13) & (cover != 50))] = 61        # sand and boulders beside the river
+        open(f'public/maps/{name}-flow.bin', 'wb').write(flow.tobytes())
+    h0 = float(min(0, H.min())); span = float(H.max()) - h0 + 1; hs = span / 65535
+    with open(f'public/maps/{name}.bin', 'wb') as f: f.write(((H - h0) / hs).round().astype('<u2').tobytes()); f.write(cover.tobytes())
 
     src = [line(e) for e in ways if 'building' in e.get('tags', {})] if t['buildings'] == 'osm' else [np.column_stack(to_xz(t, [p[1] for p in c], [p[0] for p in c])) for c in footprints(t, name)]
     if t['buildings'] == 'osm':      # fill streets nobody has mapped yet from the satellite footprints
         have = np.array([P.mean(0) for P in src]); extra = [np.column_stack(to_xz(t, [p[1] for p in c], [p[0] for p in c])) for c in footprints(t, name)]
         src += [P for P in extra if np.hypot(*(have - P.mean(0)).T).min() > 16]
-    B = [b for b in map(box, src) if b and b[5] > 22 and b[3] > 3 and max(abs(b[0]), abs(b[1])) < HALF - 40]
+    B = [b for b in map(box, src) if b and b[5] > 22 and b[3] > 3 and max(abs(b[0]), abs(b[1])) < HALF - 40 and not wet[int(round((b[1] + HALF) / STEP)), int(round((b[0] + HALF) / STEP))]]
     clip = lambda P: bool((np.abs(P) < HALF).all(1).any()); flat = lambda P: [round(float(v), 1) for v in simplify(P).ravel()]
     # Horizon: square rings from the map edge out to 130 km, dropped by the curve of the Earth
     s = 2590 * (FAR / 2590) ** (np.arange(RINGS) / (RINGS - 1)); u = np.arange(SIDE) / SIDE * 2 - 1
     ring = np.vstack([np.column_stack([u, -np.ones(SIDE)]), np.column_stack([np.ones(SIDE), u]), np.column_stack([-u, np.ones(SIDE)]), np.column_stack([-np.ones(SIDE), -u])])
     x, z = np.outer(s, ring[:, 0]), np.outer(s, ring[:, 1]); y = np.zeros_like(x)
     for zoom, a, b in ((14, 0, 4000), (11, 4000, 30000), (9, 30000, 1e9)):
-        k = (s >= a) & (s < b); y[k] = elevation(t, x[k], z[k], zoom)
+        m = (s >= a) & (s < b); y[m] = elevation(t, x[m], z[m], zoom)
+    if k is not None: y -= np.clip(x, -HALF, HALF) * k[0] + np.clip(z, -HALF, HALF) * k[1]
     y[0] = at(x[0], z[0]) + base - 4
     C = landcover(t, FAR, 5200, 'far_' + name); px = lambda v: np.clip((v / FAR + 1) / 2 * 5200, 0, 5199); soft = lambda c: map_coordinates(gaussian_filter((C == c).astype(np.float32), 1.2), [px(z), px(x)], order=1)
     with open(f'public/maps/{name}-far.bin', 'wb') as f:
         f.write(s.astype('<f4').tobytes()); f.write(ring.astype('<f4').tobytes()); f.write(y.clip(0).round().astype('<u2').tobytes())
-        for c in (10, 50, 70): f.write((soft(c) * 255).clip(0, 255).astype(np.uint8).tobytes())
+        for v in (soft(10), soft(50), np.where(y > 1300, soft(70), soft(80) if k is not None else 0)): f.write((v * 255).clip(0, 255).astype(np.uint8).tobytes())
     names = {}
     for e in E:
         n = e.get('tags', {}).get('name')
         if n: p = line(e).mean(0) if 'geometry' in e else to_xz(t, e['lat'], e['lon']) if 'lat' in e else None; names[n] = None if p is None else [round(float(v)) for v in p]
     json.dump(names, open(os.path.join(CACHE, name + '_names.json'), 'w'), indent=0)
     ropes = [flat(line(e)) for e in ways if 'aerialway' in e.get('tags', {})]
-    json.dump(dict(base=base, hs=hs, lat=t['lat'], lon=t['lon'], buildings=[[round(v, 1) for v in b[:4]] + [round(b[4], 3)] for b in B],
-        roads=[[w] + flat(P) for w, P, tn in roads if clip(P) and not tn], rail=[[int(tn)] + flat(P) for _, P, tn in rail if clip(P)], ropes=ropes), open(f'public/maps/{name}.json', 'w'), separators=(',', ':'))
+    json.dump(dict(base=base, hs=hs, **(dict(h0=h0, bridges=[[n, kind, w] + flat(P) for n, kind, w, P in spans if clip(P)]) if k is not None else {}), lat=t['lat'], lon=t['lon'], buildings=[[round(v, 1) for v in b[:4]] + [round(b[4], 3)] for b in B],
+        roads=[[w] + flat(P) for w, P, tn in roads if clip(P) and not tn], rail=[[1 if tn else 2 if ov else 0] + flat(P) for _, P, tn, ov in rail if clip(P)], ropes=ropes), open(f'public/maps/{name}.json', 'w'), separators=(',', ':'))
     print(name, 'base', base, 'relief', round(span), 'buildings', len(B), 'roads', len(roads), 'rail', len(rail), 'ropes', ropes, 'far max', round(y.max()), 'tree', round(float((cover == 10).mean()), 2))
 
 for n in ([a for a in sys.argv[2:]] or TOWNS): bake(n)

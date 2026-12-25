@@ -24,7 +24,7 @@ export class Horizon {
           float n1 = texture2D(aNoise, vW.xz*.00031).r, n2 = texture2D(aNoise, vW.xz*.0043).g, n3 = texture2D(aNoise, vW.xz*.000047).r;
           vec3 c = mix(vec3(.135,.128,.066), vec3(.085,.105,.042), n1); c = mix(c, vec3(.034,.052,.022)*(.7+.6*n2), smoothstep(.25,.7,vC.r+(n2-.5)*.5)); c = mix(c, vec3(.19,.18,.165)*(.7+.6*n2), smoothstep(.2,.7,vC.g+(n2-.5)*.4)*.8);
           float steep = 1.-normalize(vN).y; c = mix(c, vec3(.15,.14,.13)*(.7+.6*n2), smoothstep(.22,.42,steep+(n2-.5)*.2)*(.35+.65*smoothstep(.4,.6,vC.a)));
-          c = mix(c, vec3(.80,.84,.90), smoothstep(.45,.7,vC.b+(n1-.5)*.5-steep*.35)); diffuseColor.rgb = c;`)
+          c = mix(c, vec3(.80,.84,.90), smoothstep(.45,.7,vC.b+(n1-.5)*.5-steep*.35)*step(.2,vC.a)); c = mix(c, vec3(.075,.21,.195), smoothstep(.3,.6,vC.b)*step(vC.a,.2)); diffuseColor.rgb = c;`)
         .replace('#include <opaque_fragment>', `
           if (uLit > .02 && vC.g+vC.r*.05 > .03) {
             // Town lights: one lamp per cell, cells growing with distance so they stay about a pixel or two wide

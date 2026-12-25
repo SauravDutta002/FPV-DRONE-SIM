@@ -46,7 +46,7 @@ export class TownView {
     }
     for (const [k, b] of B) { const m = new THREE.Mesh(b.build(), mats[k.split('|')[0]]); const fine = ['shop', 'fabric', 'steel', 'wood', 'paint'].includes(k.split('|')[0]); m.castShadow = !fine; m.receiveShadow = true; m.matrixAutoUpdate = false; m.geometry.computeBoundingSphere(); if (fine) (this.fine ||= []).push(m); else (this.solid ||= []).push(m); this.group.add(m); }
     if (town.marks.statue) this.statue(town.marks.statue, mats.paint);
-    this.lamps(town.lamps); this.birds(); this.movers = []; this.trains(mats.paint); this.cabins(mats.paint);
+    this.lamps(town.lamps); this.birds(); this.movers = []; this.trains(mats.paint); this.cabins(mats.paint); if (town.river) this.ganga(town, mats.paint);
   }
 
   /** Lord Hanuman at Jakhoo: standing, right hand raised in blessing, mace at the left shoulder. */
@@ -73,6 +73,38 @@ export class TownView {
     })));
   }
 
+  /** Broad-gauge express in Indian Railways blue. */
+  express(mat) {
+    const T = this.town.track, cars = [], N = 11, gap = 11.6; this.dist = T.length * 0.4; this.dir = 1;
+    for (let i = 0; i < N; i++) {
+      const b = new Batch(), m = new THREE.Matrix4(), at = (x, y, z) => m.identity().setPosition(x, y, z), loco = i === 0, L = loco ? 19 : 22.4, W = 3.1, body = loco ? [0.62, 0.62, 0.60] : [0.035, 0.12, 0.33];
+      b.box(at(0, 2.05, 0), W, 2.5, L, body); b.box(at(0, 2.75, 0), W + 0.03, 0.7, L - 0.6, loco ? [0.55, 0.05, 0.03] : [0.30, 0.45, 0.62]); b.box(at(0, 3.6, 0), W - 0.3, 0.6, L - 0.2, [0.33, 0.35, 0.36]); b.box(at(0, 0.6, 0), 2.3, 0.6, L * 0.8, [0.03, 0.03, 0.035]); if (!loco) for (let k = 0; k < 11; k++) for (const s of [-1, 1]) b.box(at(s * W / 2, 2.72, (k - 5) * 1.85), 0.06, 0.62, 1.05, [0.03, 0.04, 0.05]); else { b.box(at(0, 2.9, L / 2 - 0.02), 2.3, 0.8, 0.1, [0.03, 0.04, 0.05]); b.box(at(0, 1.4, L / 2), 1, 0.35, 0.12, [0.95, 0.85, 0.5]); }
+      const g = new THREE.Mesh(b.build(), mat); g.castShadow = true; cars.push(g); this.group.add(g);
+    }
+    this.movers.push((dt) => { this.dist += dt * 8.5 * this.dir; if (this.dist > T.length - 12) this.dir = -1; if (this.dist < N * gap + 8) this.dir = 1; cars.forEach((g, i) => { const s = Math.max(5, Math.min(T.length - 6, this.dist - i * gap)), P = (q) => { const k = Math.floor(q), f = q - k, a = T[k], b = T[k + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; }, f = P(s + 4), r = P(s - 4); g.position.set((f[0] + r[0]) / 2, (f[1] + r[1]) / 2, (f[2] + r[2]) / 2); g.lookAt(...f); }); });
+  }
+
+  /** Life on the river: rafts riding the current, floating lamps by the ghats at dusk, and Shiva at Parmarth. */
+  ganga(town, mat) {
+    this.rafts = [];
+    const C = town.course, colours = [[0.02, 0.16, 0.42], [0.72, 0.18, 0.02], [0.75, 0.48, 0.03], [0.03, 0.3, 0.2]], M = new THREE.Matrix4(), at = (x, y, z) => M.identity().setPosition(x, y, z), rafts = [];
+    if (C.length > 60) for (let r = 0; r < (town.id === 'rishikesh' ? 9 : 3); r++) {
+      const b = new Batch(), col = colours[r % 4], ring = []; for (let i = 0; i <= 14; i++) { const a = i / 14 * 6.283; ring.push([Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** 0.7 * 0.85, 0.28 + (Math.abs(Math.sin(a)) ** 6) * 0.22, Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** 0.75 * 1.95]); } for (let i = 0; i < 14; i++) b.tube(ring[i], ring[i + 1], 0.27, 0.27, col, 8, false); b.box(at(0, 0.14, 0), 1.5, 0.1, 3.3, [0.12, 0.12, 0.13]); for (const z of [-0.8, 0.5]) b.tube([-0.8, 0.32, z], [0.8, 0.32, z], 0.2, 0.2, col, 8, false);
+      for (let k = 0; k < 7; k++) { const x = k === 6 ? 0 : k % 2 ? 0.72 : -0.72, z = k === 6 ? 1.7 : -1.3 + Math.floor(k / 2) * 1.05, life = k % 3 ? [0.8, 0.25, 0.02] : [0.75, 0.08, 0.04]; b.tube([x, 0.45, z], [x * 0.95, 1.02, z], 0.2, 0.17, life, 7, true); b.tube([x * 0.95, 1.08, z], [x * 0.95, 1.32, z], 0.13, 0.12, k % 2 ? [0.05, 0.16, 0.5] : [0.75, 0.6, 0.05], 8, true); b.tube([x, 0.95, z], [x * 1.75, 0.35, z - 0.35], 0.025, 0.025, [0.7, 0.62, 0.1], 4, false); }
+      const g = new THREE.Mesh(b.build(), mat); g.castShadow = true; this.group.add(g); this.rafts.push({ g }); rafts.push({ g, s: (r + 0.35) / 9 * C.length, o: (r % 3 - 1) * 5, w: r * 1.7 });
+    }
+    this.movers.push((dt) => { for (const r of rafts) { r.s += dt * 0.42; if (r.s > C.length - 3) r.s = 0; const k = Math.floor(r.s), f = r.s - k, a = C[k], b = C[Math.min(C.length - 1, k + 2)], n = C[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; r.g.position.set(a[0] + (n[0] - a[0]) * f - dz / l * r.o, 0.02 + Math.sin(this.t * 1.7 + r.w) * 0.09, a[1] + (n[1] - a[1]) * f + dx / l * r.o); r.g.rotation.set(Math.sin(this.t * 1.3 + r.w) * 0.07, Math.atan2(dx, dz) + Math.sin(this.t * 0.4 + r.w) * 0.25, Math.sin(this.t * 1.9 + r.w) * 0.06); } });
+    if (town.river.diyas.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(town.river.diyas.flatMap(([x, z]) => [x, 0.12, z]), 3)); const p = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uLit: LIT, uH: this.px, t: TIME }, vertexShader: 'uniform float uH, uLit, t; varying float vA; void main(){ vec3 q = position+vec3(sin(t*.21+position.z)*1.6,.03*sin(t*2.+position.x),cos(t*.17+position.x)*1.6); vec4 p = modelViewMatrix*vec4(q,1.); gl_Position = projectionMatrix*p; float s = uH*1.1/max(-p.z,1.); gl_PointSize = clamp(s,2.,40.)*step(.02,uLit); vA = uLit*(.75+.25*sin(t*9.+position.x*7.))*min(1.,s/2.+.3); }', fragmentShader: 'varying float vA; void main(){ float r = length(gl_PointCoord-.5)*2.; if (r > 1.) discard; gl_FragColor = vec4(vec3(1.,.52,.14)*(exp(-r*r*20.)*5.+exp(-r*3.)*.4*(1.-r))*vA,1.); }' })); p.frustumCulled = false; this.group.add(p); }
+    if (town.river.shiva) this.shiva(town.river.shiva, mat);
+  }
+  /** Seated in meditation, trident at his side. */
+  shiva({ x, y, z, yaw }, mat) {
+    const parts = [], V = (...a) => new THREE.Vector3(...a), BODY = [0.78, 0.79, 0.78], add = (g, col) => { g = g.index ? g.toNonIndexed() : g; const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(col, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); parts.push(g); }, ball = (X, Y, Z, a, b, c, col = BODY) => { const g = new THREE.SphereGeometry(1, 20, 14); g.scale(a, b, c); g.translate(X, Y, Z); add(g, col); }, limb = (a, b, r0, r1, col = BODY) => { const A = V(...a), B = V(...b), L = A.distanceTo(B), g = new THREE.CylinderGeometry(r1, r0, L, 14, 1); g.translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), B.sub(A).normalize())); g.translate(...a); add(g, col); ball(...b, r1 * 1.03, r1 * 1.03, r1 * 1.03, col); };
+    ball(0, 0.25, 0, 1.5, 0.3, 1.1, [0.42, 0.30, 0.16]); for (const s of [-1, 1]) { limb([s * 0.35, 0.62, 0], [s * 1.25, 0.6, 0.45], 0.33, 0.24); limb([s * 1.25, 0.6, 0.45], [s * -0.2, 0.55, 0.85], 0.24, 0.16); limb([s * 0.62, 2.05, 0], [s * 0.98, 1.3, 0.2], 0.2, 0.15); limb([s * 0.98, 1.3, 0.2], [s * 0.85, 0.92, 0.75], 0.15, 0.11); } ball(0, 0.8, 0, 0.62, 0.45, 0.48, [0.55, 0.33, 0.12]); ball(0, 1.35, 0, 0.5, 0.6, 0.36); ball(0, 1.9, 0, 0.68, 0.38, 0.38); limb([0, 2.15, 0], [0, 2.42, 0.02], 0.17, 0.16); ball(0, 2.72, 0.04, 0.29, 0.36, 0.31); ball(0, 2.86, -0.06, 0.35, 0.33, 0.34, [0.10, 0.07, 0.05]); ball(0, 3.24, -0.04, 0.2, 0.26, 0.2, [0.10, 0.07, 0.05]); limb([-0.34, 2.2, 0.1], [0.36, 2.28, 0.12], 0.075, 0.075, [0.06, 0.12, 0.07]); for (const s of [-1, 1]) limb([s * 0.33, 2.6, -0.1], [s * 0.5, 1.85, -0.12], 0.1, 0.05, [0.10, 0.07, 0.05]);
+    limb([1.55, 0, 0.2], [1.55, 4.1, 0.2], 0.045, 0.04, [0.7, 0.5, 0.1]); for (const s of [-1, 0, 1]) limb([1.55 + s * 0.12, 3.95, 0.2], [1.55 + s * 0.3, 4.65 + (s ? 0 : 0.25), 0.2], 0.045, 0.01, [0.7, 0.5, 0.1]);
+    const g = mergeGeometries(parts); g.scale(1.45, 1.45, 1.45); g.rotateY(yaw); g.translate(x, y, z); const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; this.group.add(m);
+  }
+
   /** Black kites riding the ridge lift. */
   birds() {
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.28, 0.12, 0, 0.12, -0.12, 0, 0.12, 0.05, 0, -0.16, 0.85, 0, -0.04, 0.08, 0, 0.14, -0.05, 0, -0.16, -0.08, 0, 0.14, -0.85, 0, -0.04, 0, 0, 0.08, 0.13, 0, 0.42, -0.13, 0, 0.42], 3));
@@ -83,7 +115,7 @@ export class TownView {
 
   /** Kalka to Shimla toy train on the real line. */
   trains(mat) {
-    const T = this.town.track; if (T.length < 60) return; const W = 2.1, cars = []; this.dist = T.length * 0.55; this.dir = 1;
+    const T = this.town.track; if (T.length < 60) return; if (this.town.river) { if (T.length > 500) this.express(mat); return; } const W = 2.1, cars = []; this.dist = T.length * 0.55; this.dir = 1;
     for (let i = 0; i < 5; i++) {
       const b = new Batch(), m = new THREE.Matrix4(), L = i ? 8.4 : 7, body = i ? [0.05, 0.16, 0.36] : [0.48, 0.07, 0.04], at = (x, y, z) => m.identity().setPosition(x, y, z);
       b.box(at(0, 1.35, 0), W, 1.3, L, body); b.box(at(0, 2.35, 0), W, 0.75, L, i ? [0.78, 0.7, 0.5] : [0.75, 0.6, 0.2]); b.box(at(0, 2.85, 0), W + 0.2, 0.25, L + 0.15, [0.35, 0.36, 0.36]); b.box(at(0, 0.5, 0), 1.3, 0.45, L * 0.85, [0.04, 0.04, 0.045]);

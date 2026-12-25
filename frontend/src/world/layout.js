@@ -21,6 +21,16 @@ export const LOCATIONS = [
     spawn: { x: 1392, z: -128, yaw: -2.0 }, gates: [],
   },
   {
+    id: 'rishikesh', view: [[1470, 38, -1205], [1600, 14, -1296]], map: 'rishikesh', name: 'Rishikesh', kind: 'free',
+    blurb: 'Dive under Lakshman Jhula and follow the Ganga past Ram Jhula to Triveni Ghat.',
+    spawn: { x: 1240, z: -1115, yaw: -1.05 }, gates: [],
+  },
+  {
+    id: 'raiwala', view: [[1180, 60, 420], [2050, 0, -520]], map: 'raiwala', name: 'Raiwala', kind: 'free',
+    blurb: 'Skim the Ganga between its sandbars, and race a train over the Song river.',
+    spawn: { x: 1395, z: 20, yaw: -0.85 }, gates: [],
+  },
+  {
     id: 'meadow', view: [[-26, 14, 62], [14, 6, -40]], map: 'valley', name: 'Meadow circuit', kind: 'race', laps: 3,
     blurb: 'Thirteen gates on a mown floor. Tight, flat, fast.',
     spawn: { x: 0, z: 52, yaw: 0 },

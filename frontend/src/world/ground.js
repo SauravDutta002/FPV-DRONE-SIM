@@ -17,7 +17,7 @@ function buildMask(t, flora, town) {
   for (let j = 0; j < MASK; j++) for (let i = 0; i < MASK; i++) {
     const x = (i + 0.5) * MS - HALF, z = (j + 0.5) * MS - HALF, k = (j * MASK + i) * 4;
     const h = t.height(x, z), sl = t.normal(x, z)[1];
-    if (town) { const n = CELLS + 1, a = Math.min(CELLS - 1, Math.max(0, (x + HALF) / STEP - 0.5)), b = Math.min(CELLS - 1, Math.max(0, (z + HALF) / STEP - 0.5)), p = Math.floor(a), q = Math.floor(b), u = a - p, v = b - q, c = (i, j) => (t.cover[(q + j) * n + p + i] === 10 ? 1 : 0), f = (c(0, 0) * (1 - u) + c(1, 0) * u) * (1 - v) + (c(0, 1) * (1 - u) + c(1, 1) * u) * v; d[k] = 255 * f; d[k + 1] = 255 * smoothstep(0.62, 0.8, sl) * (1 - 0.55 * f); }
+    if (town) { const n = CELLS + 1, a = Math.min(CELLS - 1, Math.max(0, (x + HALF) / STEP - 0.5)), b = Math.min(CELLS - 1, Math.max(0, (z + HALF) / STEP - 0.5)), p = Math.floor(a), q = Math.floor(b), u = a - p, v = b - q, c = (i, j) => (t.cover[(q + j) * n + p + i] === 10 ? 1 : 0), f = (c(0, 0) * (1 - u) + c(1, 0) * u) * (1 - v) + (c(0, 1) * (1 - u) + c(1, 1) * u) * v; d[k] = 255 * f; const near = t.cover[(q + (v > 0.5 ? 1 : 0)) * n + p + (u > 0.5 ? 1 : 0)]; d[k + 1] = near === 61 || near === 80 ? 0 : 255 * smoothstep(0.62, 0.8, sl) * (1 - 0.55 * f); }
     else d[k + 1] = 255 * smoothstep(0.76, 0.88, sl) * smoothstep(0.9, 2.2, h) * (1 - smoothstep(110, 165, h));
     d[k + 3] = 255;
   }
@@ -33,7 +33,7 @@ function buildMask(t, flora, town) {
     const along = (p, w, v) => { for (const [x, z] of walk(p, 1.6)) stamp(x, z, w / 2 - 0.6, 2, v, 1.8); };
     for (const r of town.rail) along(r, 4, 0.62); for (const { w, p } of town.roads) along(p, Math.max(w, 2.6), w < 3 ? 0.6 : 1);
     for (const h of town.houses) stamp(h.x, h.z, Math.min(h.w, h.d) * 0.55, 2, 0.7, 3.5);
-    for (const [x, z, r] of town.id === 'shimla' ? [[1392, -128, 24], [1432, -112, 20], [2200, 292, 22], [-21, 100, 16]] : [[-345, -418, 21], [1707, -834, 14], [-1300, -404, 12]]) stamp(x, z, r, 2, 1, 5);
+    for (const [x, z, r] of town.id === 'shimla' ? [[1392, -128, 24], [1432, -112, 20], [2200, 292, 22], [-21, 100, 16]] : town.river ? [] : [[-345, -418, 21], [1707, -834, 14], [-1300, -404, 12]]) stamp(x, z, r, 2, 1, 5);
     if (town.id === 'shimla') for (const [x, z, r] of [[-1814, 30, 30], [-205, -814, 70]]) { stamp(x, z, r, 0, 0, 1); }
   } else for (const l of LOCATIONS) if (l.gates.length) {
     const L = trackLine(l, buildGates(l, t));
@@ -72,6 +72,8 @@ function chunkIndex(stride) {
   return new THREE.BufferAttribute(new Uint16Array(ix), 1);
 }
 
+const rgba = (d) => { const o = new Uint8Array(d.length / 3 * 4); for (let i = 0; i < d.length / 3; i++) o.set([d[i * 3], d[i * 3 + 1], d[i * 3 + 2], 255], i * 4); return o; };
+
 /** Some phones cannot filter full-precision textures: half precision is close enough there. */
 export const HEIGHTS = { float: true };
 
@@ -85,13 +87,14 @@ export class Ground {
     this.heightTex = HEIGHTS.float ? new THREE.DataTexture(H, n, n, THREE.RedFormat, THREE.FloatType) : new THREE.DataTexture(Uint16Array.from(H, (v) => THREE.DataUtils.toHalfFloat(v)), n, n, THREE.RedFormat, THREE.HalfFloatType);
     this.heightTex.magFilter = this.heightTex.minFilter = THREE.LinearFilter; this.heightTex.needsUpdate = true;
 
+    const river = MAP.river; if (river) { const s = new Uint8Array(n * n); for (let i = 0; i < s.length; i++) s[i] = terrain.cover[i] === 61 ? 255 : terrain.cover[i] === 80 ? 200 : 0; this.sand = new THREE.DataTexture(s, n, n, THREE.RedFormat); this.sand.magFilter = this.sand.minFilter = THREE.LinearFilter; this.sand.unpackAlignment = 1; this.sand.needsUpdate = true; }
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
     mat.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { nz: { value: noise }, mk: { value: mask }, dA: { value: scans.diff }, nA: { value: scans.nor } });
+      Object.assign(s.uniforms, { nz: { value: noise }, mk: { value: mask }, dA: { value: scans.diff }, nA: { value: scans.nor }, sd: { value: this.sand || null } });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position; vWN = normal;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vW; varying vec3 vWN; uniform sampler2D nz, mk; ${SCAN} ${MEADOW} float gRock, gWet, gSnow, gPave; vec3 gS;
+        varying vec3 vW; varying vec3 vWN; uniform sampler2D nz, mk; ${river ? 'uniform sampler2D sd;' : ''} ${SCAN} ${MEADOW} float gRock, gWet, gSnow, gPave; vec3 gS;
         // One scan at two tile sizes: detail near, structure far, and neither repeats where they overlap
         vec3 duo(int l, vec2 p, vec4 g, float s, float far){ vec3 b = scan(l,p.yx*s*.147+.31,g.yxwz*s*.147); return far > .98 ? b : mix(scan(l,p*s,g*s)*mix(vec3(1.),b,.5), b, far); }`)
         .replace('#include <map_fragment>', `
@@ -118,6 +121,9 @@ export class Ground {
           }
           float sh = ${town ? '0.' : '1.-smoothstep(.6,2.6,vW.y+(n2.r-.5)*2.4)'};
           if (sh > .01) { vec3 b = duo(4,p,gp,.21,far)*vec3(.21,.19,.16); c = mix(c,b,sh); vec2 q = relief(4,p*.21,gp*.21); gS = mix(gS, vec3(q.x,0.,q.y)*nearF, sh); }
+          ${river ? `{ // White sand, shingle and boulder beds beside the river
+            float sf = smoothstep(.32,.62,texture2D(sd,(p+${(HALF + STEP / 2).toFixed(1)})/${(SIZE + STEP).toFixed(1)}).r+(n2.r-.5)*.35);
+            if (sf > .01) { float lowB = 1.-smoothstep(.8,3.2,vW.y+(n1.r-.5)*3.), peb = smoothstep(.56,.70,n1.g*.45+n2.r*.25+texture2D(nz,p*.0047).r*.35+lowB*.10); vec3 sa = vec3(.45,.415,.345)*(.86+.26*n2.g)*(.94+.12*n1.r), st4 = mix(vec3(1.),duo(4,p,gp,.17,far),.75)*vec3(.315,.30,.275); vec3 b = mix(sa, st4, peb); c = mix(c, b, sf); vec2 q = relief(4,p*.17,gp*.17)*peb + relief(5,p*.09,gp*.09)*.35*(1.-peb); gS = mix(gS, vec3(q.x,0.,q.y)*nearF, sf); } }` : ''}
           gWet = 1.-smoothstep(-.1,.5,vW.y+(n2.r-.5)*.3); c *= 1.-.5*gWet; c = mix(c, vec3(.02,.045,.04), smoothstep(-.5,-9.,vW.y));
           gPave = ${town ? 'smoothstep(.42,.58,m.b+(n2.r-.5)*.08)' : 'smoothstep(.3,.62,m.b+(n1.g-.5)*.6+(n2.r-.5)*.6)'};
           if (gPave > .01) {
@@ -153,24 +159,30 @@ export class Ground {
       this.chunks.push(m); this.group.add(m);
     }
 
-    this.k = k; this.town = !!town; if (town) return;
+    this.k = k; this.town = !!town; if (!MAP.water) return;
+    let flow = null; if (river) { flow = this.flow = new THREE.DataTexture(rgba(town.flow), 176, 176); flow.magFilter = flow.minFilter = THREE.LinearFilter; flow.needsUpdate = true; }
     // Water
     const wm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.13, metalness: 0, transparent: true, envMapIntensity: 1.25 });
     wm.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { nz: { value: noise }, ht: { value: this.heightTex }, uT: TIME });
+      Object.assign(s.uniforms, { nz: { value: noise }, ht: { value: this.heightTex }, uT: TIME, fl: { value: flow } });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix*vec4(position,1.)).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW; uniform sampler2D nz, ht; uniform float uT;
         float HT(vec2 p){ return texture2D(ht, (p+${(HALF + STEP / 2).toFixed(1)})/${(SIZE + STEP).toFixed(1)}).r; }
         vec2 slope(vec2 p){ const float e=.35; float h=0.,x=0.,y=0.; vec2 a=p*.028+uT*vec2(.006,.004), b=p*.083-uT*vec2(.007,.011);
           x=texture2D(nz,a+vec2(e*.028,0.)).r-texture2D(nz,a-vec2(e*.028,0.)).r+.5*(texture2D(nz,b+vec2(e*.083,0.)).r-texture2D(nz,b-vec2(e*.083,0.)).r);
           y=texture2D(nz,a+vec2(0.,e*.028)).r-texture2D(nz,a-vec2(0.,e*.028)).r+.5*(texture2D(nz,b+vec2(0.,e*.083)).r-texture2D(nz,b-vec2(0.,e*.083)).r);
-          return vec2(x,y); }`)
+          return vec2(x,y); }
+        ${river ? `uniform sampler2D fl; vec4 cur; vec2 dA, dB; float mixAB;
+        // The current: two copies of the ripples slide downstream and take turns, so neither ever stretches
+        void current(vec2 p){ cur = texture2D(fl, p/${SIZE.toFixed(1)}+.5); vec2 d = normalize(cur.rg*2.-1.+1e-4)*(5.+22.*cur.b); float a = fract(uT*.11), b = fract(a+.5); dA = p-d*a; dB = p-d*b+vec2(37.,11.); mixAB = abs(1.-2.*a); }` : ''}`)
         .replace('#include <map_fragment>', `
           float dep = -texture2D(ht, (vW.xz+${HALF.toFixed(1)}+${(STEP / 2).toFixed(1)})/${(SIZE + STEP).toFixed(1)}).r;
           float nr = texture2D(nz, vW.xz*.12+uT*.012).g;
-          vec3 wc = mix(vec3(.055,.125,.115), vec3(.008,.032,.040), smoothstep(.3,9.,dep));
+          ${river ? 'current(vW.xz); vec3 wc = mix(vec3(.285,.345,.265), vec3(.092,.188,.152), smoothstep(.1,3.8,dep)); wc *= .92+.16*texture2D(nz, vW.xz*.0031).r;' : 'vec3 wc = mix(vec3(.055,.125,.115), vec3(.008,.032,.040), smoothstep(.3,9.,dep));'}
           float foam = smoothstep(.5,.0,dep+.35*sin(uT*.7+vW.x*.12+nr*6.)*.4)*smoothstep(.42,.62,nr);
-          diffuseColor = vec4(mix(wc, vec3(.75), foam*.6), clamp(smoothstep(-.05,.9,dep)*.95+foam*.4, 0., 1.));`)
+          ${river ? `{ // White water where the river is squeezed and shallow
+            float n = mix(texture2D(nz, dA*.031).b*texture2D(nz, dA*.13).r, texture2D(nz, dB*.031).b*texture2D(nz, dB*.13).r, mixAB), patchy = smoothstep(.50,.66,texture2D(nz, vW.xz*.0043+.3).r); float rush = smoothstep(.50,.92,cur.b)*patchy*smoothstep(.15,.8,dep); foam = max(foam*.6, rush*smoothstep(.27,.50,n)*1.2); }` : ''}
+          diffuseColor = vec4(mix(wc, vec3(.78), min(1.,foam*${river ? '.85' : '.6'})), clamp(smoothstep(-.05,${river ? '.55' : '.9'},dep)*.96+foam*.4, 0., 1.));`)
         .replace('#include <opaque_fragment>', `{
           vec3 V = normalize(vW-cameraPosition), WN = normalize((vec4(normal,0.)*viewMatrix).xyz); WN = normalize(mix(vec3(0.,1.,0.),WN,.45)); vec3 R = reflect(V,WN); R.y = abs(R.y)+.004;
           float F = .02+.98*pow(1.-max(dot(-V,WN),0.),5.), t = 6., hitT = 0., prev = 0.; float jit = fract(sin(dot(gl_FragCoord.xy,vec2(12.99,78.23)))*43758.5); t *= 1.+jit*.4;
@@ -178,14 +190,14 @@ export class Ground {
           if (hitT > 0.) {
             for (int i=0;i<4;i++) { float md = .5*(prev+hitT); vec3 q = vW+R*md; if (HT(q.xz) > q.y) hitT = md; else prev = md; }
             vec3 q = vW+R*hitT; vec3 n = normalize(vec3(HT(q.xz-vec2(5.,0.))-HT(q.xz+vec2(5.,0.)), 10., HT(q.xz-vec2(0.,5.))-HT(q.xz+vec2(0.,5.))));
-            vec3 al = mix(vec3(.17,.16,.15), vec3(.075,.08,.032), smoothstep(.72,.84,n.y)); al = mix(al, vec3(.74,.78,.85), smoothstep(160.,235.,q.y)*smoothstep(.55,.72,n.y));
+            vec3 al = mix(vec3(.17,.16,.15), vec3(.075,.08,.032), smoothstep(.72,.84,n.y)); ${river ? 'al = mix(vec3(.045,.062,.028), vec3(.20,.19,.165), smoothstep(6.,2.,q.y));' : 'al = mix(al, vec3(.74,.78,.85), smoothstep(160.,235.,q.y)*smoothstep(.55,.72,n.y));'}
             vec3 L = al*(aSunCol*.318*max(dot(n,aSunDir),0.)*sunAt(q) + aFog*.55); L = airlight(L, (viewMatrix*vec4(q-cameraPosition,0.)).xyz);
             outgoingLight = mix(outgoingLight, L, F*.92*smoothstep(-.05,.6,dep));
           }
           outgoingLight = min(outgoingLight, vec3(5.));
         }\n#include <opaque_fragment>`)
         .replace('#include <normal_fragment_maps>', `
-          vec2 sp = slope(vW.xz)*mix(1.,.3,smoothstep(40.,500.,length(vViewPosition)));
+          vec2 sp = ${river ? 'mix(slope(dA), slope(dB), mixAB)*(.75+.9*cur.b)' : 'slope(vW.xz)'}*mix(1.,.3,smoothstep(40.,500.,length(vViewPosition)));
           normal = normalize((viewMatrix*vec4(normalize(vec3(-sp.x,1.,-sp.y)),0.)).xyz);`);
     };
     const wg = new THREE.PlaneGeometry(SIZE, SIZE, 8, 8); wg.rotateX(-Math.PI / 2);

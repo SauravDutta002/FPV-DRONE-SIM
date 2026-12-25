@@ -3,7 +3,7 @@ import { ATM, LIT, PRESETS, Shade, Sky, TIME, makeNoise, setAirMap, shareTexture
 import { loadScans } from '../render/scans.js';
 import { DroneModel } from '../render/drone.js';
 import { Post } from '../render/post.js';
-import { Terrain, HALF, MAP, WATER, useMap } from '../world/terrain.js';
+import { Terrain, HALF, MAP, MAPS, WATER, useMap } from '../world/terrain.js';
 import { GRID, LOCATIONS, addColliders, buildFlora, buildGates, buildStructures, gateSolids } from '../world/layout.js';
 import { Ground, Grass, HEIGHTS } from '../world/ground.js';
 import { CUT, Forest } from '../world/forest.js';
@@ -85,17 +85,18 @@ export class Sim {
   async fetchMap(id) {
     const get = async (f, as = 'arrayBuffer') => { const r = await fetch(import.meta.env.BASE_URL + f); if (!r.ok) throw new Error(f + ' is missing'); return r[as](); };
     if (id === 'valley') return { heights: await get('terrain.bin') };
-    const [heights, data, far] = await Promise.all([get(`maps/${id}.bin`), get(`maps/${id}.json`, 'json'), get(`maps/${id}-far.bin`)]); return { heights, data, far };
+    const [heights, data, far, flow] = await Promise.all([get(`maps/${id}.bin`), get(`maps/${id}.json`, 'json'), get(`maps/${id}-far.bin`), MAPS[id].river ? get(`maps/${id}-flow.bin`) : null]); if (flow) data.flow = new Uint8Array(flow); return { heights, data, far };
   }
   /** Build everything that stands on one map, replacing the last one. */
   async buildWorld(id, src, k0) {
     const at = (k) => k0 + (0.8 - k0) * k;
-    if (this.worldGroup) { this.scene.remove(this.worldGroup); this.worldGroup.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); for (const m of [o.material || []].flat()) m.dispose(); }); this.forest.dispose(); this.ground.mask.dispose(); this.ground.heightTex.dispose(); if (this.grass) { this.scene.remove(this.grass.mesh); this.grass.mesh.geometry.dispose(); this.grass.mesh.material.dispose(); this.grass = null; }
+    if (this.worldGroup) { this.scene.remove(this.worldGroup); this.worldGroup.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); for (const m of [o.material || []].flat()) m.dispose(); }); this.forest.dispose(); this.ground.mask.dispose(); this.ground.heightTex.dispose(); this.ground.sand?.dispose(); this.ground.flow?.dispose(); if (this.grass) { this.scene.remove(this.grass.mesh); this.grass.mesh.geometry.dispose(); this.grass.mesh.material.dispose(); this.grass = null; }
       this.structs.dispose(); this.town = this.world = this.forest = this.ground = this.structs = this.townView = this.horizon = null; await step('Packing up', k0); }
     useMap(id); setAirMap(); const G = (this.worldGroup = new THREE.Group()), { heights, data, far } = src; this.scene.add(G);
-    this.terrain = data ? new Terrain(heights, 0, data.hs) : new Terrain(heights); this.shade.load(this.terrain.H);
+    this.terrain = data ? new Terrain(heights, data.h0 || 0, data.hs) : new Terrain(heights); this.shade.load(this.terrain.H);
     await step(data ? 'Building the town' : 'Raising structures', at(0.1));
-    const t = this.terrain, town = (this.town = data ? buildTown(id, data, t.cover, t, LOCATIONS.filter((l) => l.map === id).map((l) => l.spawn)) : null), list = town ? town.list : buildStructures(t), flora = town ? { trees: town.trees, rocks: [] } : buildFlora(t);
+    const t = this.terrain, town = (this.town = data ? buildTown(id, data, t.cover, t, LOCATIONS.filter((l) => l.map === id).map((l) => l.spawn)) : null), list = town ? town.list : buildStructures(t), flora = town ? { trees: town.trees, rocks: town.rocks } : buildFlora(t);
+    if (town) town.flow = data.flow;
     this.world = new CollisionWorld(t); addColliders(this.world, list, flora); if (town) townColliders(this.world, town);
     await step('Laying ground', at(0.3)); this.ground = new Ground(t, flora, this.noise, this.scans, town); G.add(this.ground.group);
     await step('Planting forest', at(0.55)); this.forest = new Forest(flora, this.renderer, this.noise, this.scans, !!town); G.add(this.forest.group); flora.trees = null; if (town) town.trees = null;
@@ -298,7 +299,7 @@ export class Sim {
       this.acc -= DT;
       q.step(DT, this.armed && !dead ? fc.update(DT, s, q, mode, alt) : null, this.world, env);
       const e = this.crashed ? null : race.update(DT, q.p); if (e) this.raceEvent(e);
-      if (MAP.id === 'valley' && q.p[1] < WATER + 0.02 && this.terrain.height(q.p[0], q.p[2]) < WATER) { this.crash(4); q.v[0] *= 0.99; q.v[2] *= 0.99; q.v[1] = q.v[1] * 0.97 + 0.004; }
+      if (MAP.water && q.p[1] < WATER + 0.02 && this.terrain.height(q.p[0], q.p[2]) < WATER) { this.crash(4); q.v[0] *= 0.99; q.v[2] *= 0.99; q.v[1] = q.v[1] * 0.97 + 0.004; }
     }
     if (q.impact > 0.8 && !this.crashed) { if (settings.damage && !settings.calm && q.impact > 7.5) this.crash(q.impact); else { const now = performance.now(); if (now - (this.hitAt || 0) > 120) { this.hitAt = now; this.audio.hit(q.impact * 0.5); } } }
     this.flip = q.touching && q.r[4] < 0.35 ? this.flip + dt : 0; if (this.flip > 1.2) this.crash(1);

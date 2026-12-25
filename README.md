@@ -29,11 +29,13 @@ For development, run `npm start` in `backend` and `npm run dev` in `frontend`.
 
 - **Mussoorie:** the ridge from Happy Valley and the Library to Landour and Lal Tibba, with the Gun Hill ropeway. Pick **Winterline** for the dusk glow over the Doon valley.
 - **Shimla:** the Ridge and Christ Church, Jakhoo and its Hanuman statue, Rashtrapati Niwas, and the Kalka toy train.
+- **Rishikesh:** the Ganga between the hills, with Lakshman Jhula, the new glass bridge, Ram Jhula and Janki Setu, the Trayambakeshwar temple, Parmarth and Triveni ghats, and rafts on the current.
+- **Raiwala:** the wide Ganga with its sandbars, the Song river bridges, the forest, and an express train through the junction.
 - **The valley:** two race courses, a concrete works and a summit hut.
 
 **Calm cruise** on the home page turns off wind and crashes, smooths the camera, clears the display and plays soft music.
 
-Both towns are 5.2 km square. Terrain, roads, railway, tree cover, and the position and size of the homes come from map and satellite data. Storeys, colours, roof types and window layouts are invented, and the landmarks are simplified models. Shop signs are made up.
+Each of these places is 5.2 km square. Terrain, roads, railway, tree cover, the rivers, the bridges' positions and lengths, and the position and size of the homes come from map and satellite data. Storeys, colours, roof types and window layouts are invented, and the landmarks are simplified models. Shop signs are made up.
 
 ## Connect a transmitter
 

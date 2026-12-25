@@ -121,18 +121,18 @@ export class Forest {
       Object.assign(s.uniforms, { dA: { value: scans.diff }, nA: { value: scans.nor } });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP, vPN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = (instanceMatrix*vec4(position,1.)).xyz; vPN = normalize(mat3(instanceMatrix)*normal);');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vP, vPN; ${SCAN}`).replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 w = pow(abs(normalize(vPN)),vec3(5.)); w /= w.x+w.y+w.z; vec3 r = scan(3,vP.zy*.3,grad(vP.zy)*.3)*w.x+scan(3,vP.xz*.3,grad(vP.xz)*.3)*w.y+scan(3,vP.xy*.3,grad(vP.xy)*.3)*w.z; diffuseColor.rgb *= r*vec3(.22,.21,.195); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.07,.085,.03)*r, smoothstep(.72,.95,vPN.y)*.55);`)
+        vec3 w = pow(abs(normalize(vPN)),vec3(5.)); w /= w.x+w.y+w.z; vec3 r = scan(3,vP.zy*.3,grad(vP.zy)*.3)*w.x+scan(3,vP.xz*.3,grad(vP.xz)*.3)*w.y+scan(3,vP.xy*.3,grad(vP.xy)*.3)*w.z; diffuseColor.rgb *= r*vec3(.22,.21,.195); ${flora.rocks[0].pale ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.07,.085,.03)*r, smoothstep(.72,.95,vPN.y)*.55);'}`)
         .replace('#include <normal_fragment_maps>', `{ vec2 a = relief(3,vP.zy*.3,grad(vP.zy)*.3), b = relief(3,vP.xz*.3,grad(vP.xz)*.3), c = relief(3,vP.xy*.3,grad(vP.xy)*.3); vec3 g = w.x*vec3(0.,a.y,a.x)+w.y*vec3(b.x,0.,b.y)+w.z*vec3(c.x,c.y,0.); normal = normalize((viewMatrix*vec4(normalize(vPN+g*1.1),0.)).xyz); }`);
     };
     for (let v = 0; v < 3; v++) {
-      const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position;
+      const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position;
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = 0.82 + 0.5 * fbm(x * 1.3 + v * 9, z * 1.3 + y * 1.7, 3, v) + 0.1 * Math.abs(fbm(x * 4 + y * 3, z * 4, 2, 4));
         p.setXYZ(i, x * n, y * n * 0.72, z * n);
       }
       g.computeVertexNormals();
       const list = flora.rocks.filter((r) => r.v === v), im = new THREE.InstancedMesh(g, rockMat, list.length);
-      list.forEach((r, i) => { M.makeRotationY(r.yaw).scale(new THREE.Vector3(r.r * 1.15, r.r, r.r)).setPosition(r.x, r.y, r.z); im.setMatrixAt(i, M); im.setColorAt(i, col.setScalar(0.65 + (r.yaw % 1) * 0.5)); });
+      list.forEach((r, i) => { M.makeRotationY(r.yaw).scale(new THREE.Vector3(r.r * 1.15, r.r, r.r)).setPosition(r.x, r.y, r.z); im.setMatrixAt(i, M); im.setColorAt(i, col.setScalar((0.65 + (r.yaw % 1) * 0.5) * (r.pale ? 1.7 : 1))); });
       im.castShadow = im.receiveShadow = true; this.group.add(im);
     }
   }

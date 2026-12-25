@@ -1,6 +1,7 @@
 import { fbm, rng } from '../core/math.js';
 import { CELLS, HALF, STEP } from './terrain.js';
 import { GRID } from './layout.js';
+import { RIVER_PLACES, buildRiver } from './river.js';
 
 /*
  * Mussoorie and Shimla, built from real footprints, roads and rail (see tools/bake-town.py).
@@ -8,15 +9,18 @@ import { GRID } from './layout.js';
  * the map centre, x east and z south. Storeys, colours and roof types are not in the source data,
  * so they are chosen here from a seeded random mix that suits each town.
  */
-const TREE = 10, BUILT = 50;
+const TREE = 10, BUILT = 50, SAND = 61, WET = 80;
 const STYLE = {
   mussoorie: { tin: 0.62, roofs: [0x8e2f22, 0x9c3b2a, 0x3f6048, 0x7d8482, 0x8a5a44, 0x37618a, 0x5f6b68], conifer: 0.42 },
   shimla: { tin: 0.66, roofs: [0x2f5d43, 0x3c7050, 0x99301f, 0xa8402c, 0x7c8583, 0x4a6f96, 0x8c4a36], conifer: 0.82 },
 };
+const PLAINS = [0x8e4a34, 0x9c3b2a, 0x7d8482, 0x3f6f8a, 0x4a6b52];
+STYLE.rishikesh = { tin: 0.16, roofs: PLAINS, conifer: 0.1 }; STYLE.raiwala = { tin: 0.12, roofs: PLAINS, conifer: 0.02 };
 const WALLS = [0xe9e2cf, 0xf1ede2, 0xe6d3a0, 0xdcb9a4, 0xb9cdd3, 0xc9d6bd, 0xd9c08c, 0xcfc8ba, 0xe8c9b0, 0xa9b9c8, 0xb8755a, 0xefe3c4];
 
 /** Places worth recognising: [name, x, z, radius within which the name shows]. */
 export const PLACES = {
+  ...RIVER_PLACES,
   mussoorie: [['Gun Hill', -345, -418, 90], ['Ropeway, lower station', -264, -124, 60], ['Mussoorie Library', -1315, -421, 60], ['The Savoy', -1493, -460, 80], ['Christ Church', -934, -414, 60], ['Kasmanda Palace', -862, -458, 50], ['Methodist Church, Kulri', 198, 73, 60], ['Union Church', 387, 74, 60], ['Picture Palace', 480, 270, 80], ['Landour clock tower', 872, 30, 70], ['Char Dukan and St Paul’s', 1681, -533, 80], ['Kellogg Memorial Church', 1926, -386, 70], ['Lal Tibba', 1707, -834, 90], ['Woodstock School', 2207, 222, 110], ['Company Garden', -2430, -535, 100], ['Happy Valley', -2400, -1470, 120]],
   shimla: [['The Ridge', 1392, -128, 60], ['Christ Church', 1476, -90, 60], ['State Library', 1444, -126, 30], ['Gaiety Theatre', 1258, -122, 45], ['Scandal Point', 1149, -191, 50], ['Town centre, Mall Road', 1100, -120, 80], ['Kali Bari Temple', 602, -282, 60], ['Gorton Castle', 211, -157, 70], ['Shimla railway station', -21, 105, 90], ['Oberoi Cecil', -548, 27, 70], ['Rashtrapati Niwas', -1814, -29, 130], ['Annadale', -205, -814, 140], ['Jakhoo Temple and Hanuman statue', 2200, 292, 110], ['Indira Gandhi Medical College', 2089, -382, 110], ['State Secretariat', 1920, 1762, 100]],
 };
@@ -31,6 +35,18 @@ export function walk(P, gap) {
     left = s - L;
   }
   return out;
+}
+
+/** The line over the biggest bridge, extended both ways by whichever piece carries straight on. */
+function overBridge(rail) {
+  const len = (p) => p.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - p[i][0], q[1] - p[i][1]), 0), parts = rail.map((r) => ({ p: pairs(r), bridge: r[0] === 2 })), seed = parts.filter((r) => r.bridge).sort((a, b) => len(b.p) - len(a.p))[0]; if (!seed) return mainLine(rail);
+  parts.splice(parts.indexOf(seed), 1); let line = seed.p;
+  for (let end = 0; end < 2; end++, line.reverse()) for (;;) {
+    const e = line.at(-1), b = line.at(-2), d = Math.atan2(e[1] - b[1], e[0] - b[0]); let best = null;
+    for (const r of parts) for (const q of [r.p, [...r.p].reverse()]) for (let i = 0; i < q.length - 1; i++) { if (Math.hypot(q[i][0] - e[0], q[i][1] - e[1]) > 4) continue; let t = Math.atan2(q[i + 1][1] - q[i][1], q[i + 1][0] - q[i][0]) - d; t = Math.abs(Math.atan2(Math.sin(t), Math.cos(t))); if (t < 0.5 && (!best || t < best.t)) best = { t, r, q: q.slice(i + 1) }; }
+    if (!best) break; parts.splice(parts.indexOf(best.r), 1); line = [...line, ...best.q];
+  }
+  return line;
 }
 
 /** Chains the mapped pieces of track into the longest single run. */
@@ -49,7 +65,7 @@ function mainLine(rail) {
 }
 
 export function buildTown(id, D, cover, t, spawns) {
-  const R = rng(id === 'shimla' ? 1864 : 1823), style = STYLE[id], list = [], houses = [], pick = (a) => a[Math.floor(R() * a.length)];
+  const R = rng({ shimla: 1864, rishikesh: 1889, raiwala: 1901 }[id] || 1823), style = STYLE[id], list = [], houses = [], pick = (a) => a[Math.floor(R() * a.length)];
   const roads = D.roads.map((r) => ({ w: r[0], p: pairs(r) }));
   const box = (m, x, y, z, w, h, d, yaw = 0, color = 0xffffff, solid = true) => list.push({ k: 'box', m, x, y, z, w, h, d, yaw, color, solid });
   const cap = (m, a, b, r, color = 0xffffff, solid = true) => list.push({ k: 'cap', m, a, b, r, color, solid });
@@ -106,8 +122,12 @@ export function buildTown(id, D, cover, t, spawns) {
   for (const p of spawns) claim(p.x, p.z, 17);
   if (id === 'shimla') claim(1418, -122, 22);
   if (id === 'mussoorie') { claim(-345, -418, 23); claim(1707, -834, 15); }
-  const marks = { statue: null };
-  if (id === 'shimla') {
+  const marks = { statue: null }, lamps = []; let river = null;
+  if (id === 'rishikesh' || id === 'raiwala') {
+    // Direction of the nearest road or track, for things that line up with it
+    const along = (x, z) => { let b = 1e9, yaw = 0; for (const r of D.rail) for (const [px, pz, dx, dz] of walk(pairs(r), 8)) { const d = Math.hypot(px - x, pz - z); if (d < b) { b = d; yaw = Math.atan2(-dz, dx); } } return yaw; };
+    river = buildRiver({ id, D, t, box, cap, cyl, frame, claim, houses, lamps, list, along });
+  } else if (id === 'shimla') {
     // Christ Church: cream-yellow, tower with clock facing the Ridge
     const cc = footprint(1476, -90), yaw = Math.abs(Math.cos(cc[4])) > 0.5 && Math.cos(cc[4]) < 0 ? cc[4] + Math.PI : cc[4];
     const c = church(1476, -90, yaw, { wall: 0xe9cf86, roof: 0x5b5f60, len: 28, wide: 12, high: 8.5, tower: 25, trim: 0xf3e3b4 }); clock(c.F, c.tx, c.T, 18.4, 1.15);
@@ -149,6 +169,7 @@ export function buildTown(id, D, cover, t, spawns) {
     const F = frame(x, 0, z, yaw), out = []; for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) { const s = R(), [px, pz] = F.at(((i + 0.5) / a - 0.5) * w, ((j + 0.5) / b - 0.5) * d + (b === 1 ? (s - 0.5) * 1.6 : 0)); if (b > 1 && s < 0.2) continue; out.push([px, pz, w / a - (b > 1 ? 1.6 : 0.1), d / b * (b > 1 ? 0.85 : 0.86 + s * 0.14), yaw]); } return out;
   });
   for (const [x, z, w, d, yaw] of plots) {
+    if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 25) continue;
     if (taken.some((c) => Math.hypot(c[0] - x, c[1] - z) < c[2] + Math.min(d, 8) / 2)) continue;
     const [lo, hi] = ground(x, z, w, d, yaw), area = w * d, dense = crowd[key(x, z)], tin = R() < style.tin - (dense > 9 ? 0.2 : 0);
     const floors = Math.max(1, Math.min(6, Math.round(0.7 + R() * 1.6 + (area > 160 ? 0.7 : 0) + Math.min(dense, 14) * 0.11))), H = floors * 3, F = frame(x, 0, z, yaw);
@@ -163,7 +184,7 @@ export function buildTown(id, D, cover, t, spawns) {
     if (h.grand || h.w < 4.5) continue; const F = frame(h.x, 0, h.z, h.yaw);
     for (const s of [1, -1]) { const [x, z] = F.at(0, s * (h.d / 2 + 4)), r = street.get(sk(x, z)); if (!r || R() > 0.8) continue; const y = Math.max(t.height(...F.at(0, s * (h.d / 2 + 1.2))), t.height(...F.at(h.w * 0.35, s * (h.d / 2 + 1.2))), t.height(...F.at(-h.w * 0.35, s * (h.d / 2 + 1.2)))); if (y < h.y0 || y + 3.6 > h.y1) continue; h.shop = { s, y: y + 0.1, n: Math.max(1, Math.round(h.w / 4.2)) }; if (h.balcony === s) h.balcony = 0; break; }
   }
-  const lamps = [], M = 1300, busy = new Uint8Array(M * M), stamp = (x, z, r) => { const c = 2 * HALF / M; for (let j = Math.max(0, Math.floor((z - r + HALF) / c)); j <= Math.min(M - 1, (z + r + HALF) / c); j++) for (let i = Math.max(0, Math.floor((x - r + HALF) / c)); i <= Math.min(M - 1, (x + r + HALF) / c); i++) busy[j * M + i] = 1; };
+  const M = 1300, busy = new Uint8Array(M * M), stamp = (x, z, r) => { const c = 2 * HALF / M; for (let j = Math.max(0, Math.floor((z - r + HALF) / c)); j <= Math.min(M - 1, (z + r + HALF) / c); j++) for (let i = Math.max(0, Math.floor((x - r + HALF) / c)); i <= Math.min(M - 1, (x + r + HALF) / c); i++) busy[j * M + i] = 1; };
   const inside = (x, z) => Math.abs(x) < HALF - 30 && Math.abs(z) < HALF - 30, clearOf = (x, z, r) => !taken.some((c) => Math.hypot(c[0] - x, c[1] - z) < c[2] + r) && !spawns.some((s) => Math.hypot(s.x - x, s.z - z) < 16);
   for (const h of houses) { const F = frame(h.x, 0, h.z, h.yaw); for (let a = -h.w / 2; a <= h.w / 2 + 3; a += 4) for (let b = -h.d / 2; b <= h.d / 2 + 3; b += 4) { const [x, z] = F.at(Math.min(a, h.w / 2), Math.min(b, h.d / 2)); stamp(x, z, 4.5); } }
   const free = (x, z) => !busy[Math.floor((z + HALF) / (2 * HALF) * M) * M + Math.floor((x + HALF) / (2 * HALF) * M)];
@@ -183,9 +204,12 @@ export function buildTown(id, D, cover, t, spawns) {
     }
   }
   for (const { w, p } of roads) for (const [x, z] of walk(p, 4)) if (inside(x, z)) stamp(x, z, w / 2 + 2);
-  const line = mainLine(D.rail || []).filter(([x, z]) => inside(x, z)), track = walk(line, 2).map(([x, z]) => [x, t.height(x, z) + 0.25, z]);
+  const line = (river ? overBridge : mainLine)(D.rail || []).filter(([x, z]) => inside(x, z)), over = (x, z) => { for (const f of river?.rails || []) { const y = f(x, z); if (y !== null) return y; } return null; }, track = walk(line, 2).map(([x, z]) => [x, (over(x, z) ?? t.height(x, z)) + 0.25, z]);
+  // Ease the rails onto and off the bridges
+  if (river) { const Y = track.map((p) => p[1]); for (let i = 0; i < Y.length; i++) { let s = 0, n = 0; for (let k = Math.max(0, i - 14); k <= Math.min(Y.length - 1, i + 14); k++) { s += Y[k]; n++; } track[i][1] = Math.max(s / n, over(track[i][0], track[i][2]) !== null ? Y[i] : -9); } }
+  const half = river ? 0.84 : 0.38;
   for (const r of D.rail || []) if (!r[0]) for (const [x, z] of walk(pairs(r), 4)) if (inside(x, z)) stamp(x, z, 4);
-  for (let i = 0; i + 4 < track.length; i += 4) { const a = track[i], b = track[i + 4], l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, ox = -(b[2] - a[2]) / l * 0.38, oz = (b[0] - a[0]) / l * 0.38; for (const s of [-1, 1]) cap('steel', [a[0] + ox * s, a[1], a[2] + oz * s], [b[0] + ox * s, b[1], b[2] + oz * s], 0.045, 0x8d8983, false); }
+  for (let i = 0; i + 4 < track.length; i += 4) { const a = track[i], b = track[i + 4], l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, ox = -(b[2] - a[2]) / l * half, oz = (b[0] - a[0]) / l * half; for (const s of [-1, 1]) cap('steel', [a[0] + ox * s, a[1], a[2] + oz * s], [b[0] + ox * s, b[1], b[2] + oz * s], 0.045, 0x8d8983, false); }
   const ropes = (D.ropes || []).map((r) => { const p = pairs(r, 0), a = p[0], b = p.at(-1), e = ([x, z]) => [x, t.height(x, z) + 7, z]; return [e(a), e(b)]; });
   for (const r of ropes) for (const p of r) { const g = t.height(p[0], p[2]); claim(p[0], p[2], 9); const yaw = Math.atan2(-(r[1][2] - r[0][2]), r[1][0] - r[0][0]); box('house', p[0], g + 1.5, p[2], 9, 5, 7, yaw, 0xe9e2cf); box('metal', p[0], g + 9.4, p[2], 11, 0.3, 8, yaw, 0x2f6a8a); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = p[0] + a * 4 * Math.cos(yaw) + b * 3 * Math.sin(yaw), z = p[2] - a * 4 * Math.sin(yaw) + b * 3 * Math.cos(yaw); cyl('steel', x, z, g, g + 9.3, 0.16, 0x4a5550); } }
 
@@ -196,11 +220,22 @@ export function buildTown(id, D, cover, t, spawns) {
   const trees = [], gap = 10.4, cells = Math.floor(2 * (HALF - 30) / gap);
   for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) {
     const x = (i + R()) * gap - HALF + 30, z = (j + R()) * gap - HALF + 30, c = R(), s = R(), yaw = R() * 6.28, k = cover[Math.round((z + HALF) / STEP) * (CELLS + 1) + Math.round((x + HALF) / STEP)];
+    if (k === WET || k === SAND) continue;
     if (c > (k === TREE ? 0.97 : k === BUILT ? 0.3 : 0.12) || !free(x, z) || !clearOf(x, z, 4)) continue;
     const conifer = fbm(x / 240, z / 240, 2, 5) * 1.4 + 0.5 + (s - 0.5) * 0.5 < style.conifer + 0.12, h = t.height(x, z);
     trees.push({ x, y: h - 0.4, z, h: conifer ? 13 + 15 * s ** 1.2 : 9 + 8 * s, yaw, larch: !conifer, c });
   }
-  return { id, houses, list, trees, roads, rail: (D.rail || []).map((r) => pairs(r)), track, ropes, lamps, marks, cover, places: PLACES[id].map(([name, x, z, r]) => ({ name, x, z, r, y: t.height(x, z) })) };
+  // Boulders along the river, and the line the rafts take
+  const rocks = [], course = [];
+  if (river) {
+    const S = 2 * HALF, n = CELLS + 1, near = (i, j) => { for (const [a, b] of [[2, 0], [-2, 0], [0, 2], [0, -2], [3, 3], [-3, -3], [3, -3], [-3, 3]]) if (cover[Math.max(0, Math.min(CELLS, j + b)) * n + Math.max(0, Math.min(CELLS, i + a))] === WET) return true; return false; };
+    for (let k = 0; k < 400000 && rocks.length < 3400; k++) { const x = (R() - 0.5) * (S - 80), z = (R() - 0.5) * (S - 80), i = Math.round((x + HALF) / STEP), j = Math.round((z + HALF) / STEP), s = R() ** 3; if (cover[j * n + i] !== SAND || !near(i, j) || fbm(x / 70, z / 70, 2, 8) < -0.06 || !free(x, z) || !clearOf(x, z, 4)) continue; rocks.push({ x, y: t.height(x, z), z, r: (id === 'rishikesh' ? 0.45 : 0.3) + s * (id === 'rishikesh' ? 2.6 : 0.9), yaw: R() * 6.28, v: k % 3, pale: true }); }
+    // Step down the current from the top of the map, keeping to deep water
+    const F = D.flow, fl = (x, z) => { const i = Math.max(0, Math.min(175, Math.floor((x + HALF) / S * 176))), j = Math.max(0, Math.min(175, Math.floor((z + HALF) / S * 176))), o = (j * 176 + i) * 3; return [F[o] / 127.5 - 1, F[o + 1] / 127.5 - 1]; };
+    let x = 0, z = 0, best = -1e9; if (F) { for (let k = -HALF + 60; k < HALF - 60; k += 8) for (const [a, b] of [[HALF - 70, k], [k, -HALF + 70]]) if (t.height(a, b) < -3 && a - b > best) { best = a - b; x = a; z = b; }
+      for (let k = 0; k < 1600; k++) { course.push([x, z]); const [dx, dz] = fl(x, z), l = Math.hypot(dx, dz) || 1; let nx = x + dx / l * 6, nz = z + dz / l * 6, d0 = t.height(nx, nz); for (const o of [-9, -4, 4, 9]) { const a = nx - dz / l * o * 0.4, b = nz + dx / l * o * 0.4, d = t.height(nx - dz / l * o, nz + dx / l * o); if (d < d0 - 0.05) { d0 = d; nx = a; nz = b; } } if (Math.abs(nx) > HALF - 50 || Math.abs(nz) > HALF - 50) break; x = nx; z = nz; } }
+  }
+  return { rocks, course, river, id, houses, list, trees, roads, rail: (D.rail || []).map((r) => pairs(r)), track, ropes, lamps, marks, cover, places: PLACES[id].map(([name, x, z, r]) => ({ name, x, z, r, y: t.height(x, z) })) };
 }
 
 export function townColliders(world, town) {

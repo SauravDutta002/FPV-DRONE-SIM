@@ -1,4 +1,4 @@
-const $ = (id) => document.getElementById(id), PLACE = { mussoorie: 'Mussoorie', shimla: 'Shimla', meadow: 'Meadow circuit', ridge: 'Lake and ridge run', works: 'Concrete works', summit: 'Summit cruise' }, TIME = { golden: 'Golden hour', midday: 'Midday', overcast: 'Overcast', winterline: 'Winterline', night: 'Night' };
+const $ = (id) => document.getElementById(id), PLACE = { mussoorie: 'Mussoorie', shimla: 'Shimla', rishikesh: 'Rishikesh', raiwala: 'Raiwala', meadow: 'Meadow circuit', ridge: 'Lake and ridge run', works: 'Concrete works', summit: 'Summit cruise' }, TIME = { golden: 'Golden hour', midday: 'Midday', overcast: 'Overcast', winterline: 'Winterline', night: 'Night' };
 let days = 7, timer, at = 0;
 /** Every value goes in as text, never as HTML: names come from strangers. */
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter((k) => k !== null)); return e; };
