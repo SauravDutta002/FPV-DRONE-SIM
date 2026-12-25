@@ -6,7 +6,7 @@ import { ui, useFrame, useUI } from '../store.js';
 function Connect() {
   return <Page title="Transmitter"><div className="cols">
     <section><h3>Connect it</h3><ol className="steps">
-      <li>Turn the transmitter on and plug it into this computer by USB.</li>
+      <li>Turn the transmitter on and plug it in by USB. A phone needs a USB OTG adapter, and works best with Chrome on Android.</li>
       <li>When the radio asks, choose <b>USB Joystick (HID)</b>. This works on EdgeTX, OpenTX and most radios with a simulator mode.</li>
       <li>Click this page, then move both sticks. The browser stays blind to controllers until something moves.</li>
     </ol><p className="note wait">Waiting for a controller</p></section>

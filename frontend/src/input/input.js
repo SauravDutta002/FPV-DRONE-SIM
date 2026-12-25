@@ -1,4 +1,5 @@
 import { clamp } from '../core/math.js';
+import { TOUCH } from './touch.js';
 
 export const FUNCS = ['throttle', 'yaw', 'pitch', 'roll'];
 const KEY = 'kestrel.radio.';
@@ -38,6 +39,7 @@ export class Input extends EventTarget {
     super();
     this.keys = new Set(); this.pad = null; this.cfg = null; this.source = 'keyboard';
     this.kb = { throttle: 0.5, roll: 0, pitch: 0, yaw: 0 };
+    this.touch = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };   // -1..1, written by the on-screen sticks
     this.sticks = { throttle: 0, roll: 0, pitch: 0, yaw: 0 };
     this.prev = { arm: null, mode: null, reset: null };
     this.capture = false;
@@ -89,6 +91,7 @@ export class Input extends EventTarget {
       if (this.source === 'keyboard' && !(kr || kp || ky || kt) && Math.max(Math.abs(r.roll), Math.abs(r.pitch), Math.abs(r.yaw)) > 0.25) this.source = 'radio';
       if (this.source === 'radio') { Object.assign(s, r); this.switches(); return s; }
     }
+    if (TOUCH && !this.pad && !(kr || kp || ky || kt)) { const t = this.touch; s.roll = t.roll * 0.85; s.pitch = t.pitch * 0.85; s.yaw = t.yaw * 0.6; s.throttle = 0.5 + t.throttle * 0.48; return s; }
     // Keyboard: ramped so it flies smoothly instead of banging the stops
     const k = this.kb, go = (v, t, up, down) => v + clamp(t - v, -dt * (t === 0 ? down : up), dt * (t === 0 ? down : up));
     k.roll = go(k.roll, kr * 0.62, 2.6, 4.5); k.pitch = go(k.pitch, kp * 0.62, 2.6, 4.5); k.yaw = go(k.yaw, ky * 0.42, 2, 4);

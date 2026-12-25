@@ -72,6 +72,9 @@ function chunkIndex(stride) {
   return new THREE.BufferAttribute(new Uint16Array(ix), 1);
 }
 
+/** Some phones cannot filter full-precision textures: half precision is close enough there. */
+export const HEIGHTS = { float: true };
+
 export class Ground {
   constructor(terrain, flora, noise, scans, town = null) {
     // Town maps are high in the hills: no lake or snow line, and altitude does not dry the grass
@@ -79,7 +82,7 @@ export class Ground {
     this.group = new THREE.Group(); this.chunks = [];
     const mask = (this.mask = buildMask(terrain, flora, town));
     const n = CELLS + 1, H = terrain.H;
-    this.heightTex = new THREE.DataTexture(H, n, n, THREE.RedFormat, THREE.FloatType);
+    this.heightTex = HEIGHTS.float ? new THREE.DataTexture(H, n, n, THREE.RedFormat, THREE.FloatType) : new THREE.DataTexture(Uint16Array.from(H, (v) => THREE.DataUtils.toHalfFloat(v)), n, n, THREE.RedFormat, THREE.HalfFloatType);
     this.heightTex.magFilter = this.heightTex.minFilter = THREE.LinearFilter; this.heightTex.needsUpdate = true;
 
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });

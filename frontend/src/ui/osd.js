@@ -3,6 +3,7 @@ import { fmt } from '../game/race.js';
 import { PILOT_COLORS } from '../net/net.js';
 import { settings } from '../settings.js';
 import { SPEC } from '../physics/quad.js';
+import { TOUCH } from '../input/touch.js';
 
 /** Drives the markup in Osd.jsx every frame, outside React. Text nodes are only written when their value changes. */
 export class OSD {
@@ -28,7 +29,7 @@ export class OSD {
     const a = this.app, q = a.quad, c = a.camera, W = innerWidth, H = innerHeight, fpv = settings.camera === 'fpv';
     this.hz.hidden = !fpv;
     if (fpv) { const p = Math.asin(Math.max(-1, Math.min(1, -q.r[5]))), roll = Math.atan2(-q.r[3], q.r[4]); this.hzl.style.transform = `rotate(${-roll}rad) translateY(${Math.max(-0.7, Math.min(0.7, p)) * H * 0.42}px)`; }
-    this.sticks.set(a.input.sticks); this.st.hidden = !settings.sticks;
+    this.sticks.set(a.input.sticks); this.st.hidden = !settings.sticks || (TOUCH && !a.input.pad);
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) this.set('big', '');
     if (a.lock > 0 && a.lock <= 3) { this.set('big', String(Math.ceil(a.lock))); this.t.big.className = ''; this.bigT = 0.3; } else if (a.goT > 0) { a.goT = 0; this.flash('Go', 0.9, 'good'); }
 
@@ -42,12 +43,12 @@ export class OSD {
       this.set('mode', (a.armed ? '' : 'Disarmed  ') + { acro: 'Acro', horizon: 'Horizon', angle: 'Angle' }[a.mode] + (a.assist ? ' + altitude hold' : '')); this.set('time', fmt(a.flown).slice(0, -4)); this.set('fps', `${Math.round(a.fps)} fps`);
       this.set('link', a.net.online ? `Room ${a.net.room.code}  ${a.net.ping ?? '--'} ms` : '');
       if (race) { this.set('lapn', a.race.running ? `Lap ${a.race.lap} of ${a.race.laps}   gate ${a.race.next || a.race.gates.length}/${a.race.gates.length}` : a.race.done ? 'Finished' : 'Clock starts at the first gate'); this.set('last', a.race.last ? 'Last ' + fmt(a.race.last) : ''); this.set('best', settings.bests[a.loc.id] ? 'Best ' + fmt(settings.bests[a.loc.id]) : ''); }
-      const radio = a.radio; let w = '';
-      if (a.crashed) w = settings.respawn ? 'Crashed. Back to the pad in a moment' : radio && a.input.cfg?.reset ? 'Crashed. Use your reset switch' : 'Crashed. Press R to reset';
-      else if (q.soc <= 0) w = 'Battery empty. Press R for a fresh pack'; else if (a.edge > 0) w = 'Turn back, you are leaving the map';
+      const radio = a.radio, tap = TOUCH && !a.input.pad; let w = '';
+      if (a.crashed) w = settings.respawn ? 'Crashed. Back to the pad in a moment' : radio && a.input.cfg?.reset ? 'Crashed. Use your reset switch' : tap ? 'Crashed. Tap the reset arrow' : 'Crashed. Press R to reset';
+      else if (q.soc <= 0) w = tap ? 'Battery empty. Tap the reset arrow' : 'Battery empty. Press R for a fresh pack'; else if (a.edge > 0) w = 'Turn back, you are leaving the map';
       else if (a.lock > 0) w = 'Race starting';
       else if (!a.armed) w = radio && a.input.cfg?.arm ? (a.spring ? 'Press your arm button' : a.input.sticks.throttle > 0.06 ? 'Lower the throttle, then arm' : 'Flip your arm switch') : a.manual ? 'Press Space to arm' : a.spring ? '' : 'Lower the throttle to arm';
-      else if (a.assist && !a.fc.airborne) w = radio ? 'Throttle up to take off' : 'Hold W to take off'; else if (cell < 3.4) w = 'Land soon, battery low'; else if (a.race.missed && a.race.running) w = 'Missed gate';
+      else if (a.assist && !a.fc.airborne) w = radio ? 'Throttle up to take off' : tap ? 'Push the left stick up to take off' : 'Hold W to take off'; else if (cell < 3.4) w = 'Land soon, battery low'; else if (a.race.missed && a.race.running) w = 'Missed gate';
       this.set('warn', w);
     }
 

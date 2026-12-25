@@ -1,6 +1,7 @@
 import { settings } from '../../settings.js';
 import { Check, Page, Segments, Slider } from '../parts.jsx';
 import { ui, useUI } from '../store.js';
+import { TOUCH } from '../../input/touch.js';
 
 const Range = ({ k, unit = '', ...rest }) => <Slider {...rest} value={settings[k]} show={(v) => v + unit} onChange={(v) => ui.set(k, v)} />;
 const Toggle = ({ k, ...rest }) => <Check {...rest} value={settings[k]} onChange={(v) => ui.set(k, v)} />;
@@ -28,7 +29,7 @@ export function Settings() {
       <Toggle k="sticks" label="Show sticks while flying" />
       <h3>Graphics</h3>
       <Segments label="Graphics quality" options={[['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]} value={settings.quality} onChange={(v) => ui.set('quality', v)} />
-      {settings.quality === 'auto' && <p className="note">Auto picked {app.quality} for this graphics card.</p>}
+      {settings.quality === 'auto' && <p className="note">Auto picked {app.quality === 'mobile' ? 'a lighter setting for phones and tablets' : `${app.quality} for this graphics card`}.</p>}
       <Toggle k="scaleAuto" label="Lower resolution to keep 60 fps" />
     </section>
   </div></Page>;
@@ -38,7 +39,12 @@ const KEYS = [['W S', 'Climb and descend'], ['A D', 'Yaw left and right'], ['↑
 
 export function Help() {
   return <Page title="Controls"><div className="cols">
-    <section><h3>Keyboard</h3><table><tbody>{KEYS.map(([k, what]) => <tr key={k}><th>{k.split(' ').map((x) => <kbd key={x}>{x}</kbd>)}</th><td>{what}</td></tr>)}</tbody></table></section>
+    {TOUCH ? <section><h3>On-screen sticks</h3><dl>
+      <dt>Left thumb</dt><dd>Up and down to climb and descend, sideways to turn.</dd>
+      <dt>Right thumb</dt><dd>Moves the drone: forward, back, left and right.</dd>
+      <dt>Let go</dt><dd>In Angle mode it levels itself and holds its height.</dd>
+      <dt>Top buttons</dt><dd>Pause, camera, flight mode, and back to the pad.</dd>
+    </dl></section> : <section><h3>Keyboard</h3><table><tbody>{KEYS.map(([k, what]) => <tr key={k}><th>{k.split(' ').map((x) => <kbd key={x}>{x}</kbd>)}</th><td>{what}</td></tr>)}</tbody></table></section>}
     <section><h3>Flight modes</h3><dl>
       <dt>Angle</dt><dd>Sticks set the tilt. Let go and it levels itself. Start here if you are new.</dd>
       <dt>Horizon</dt><dd>Self-levels near centre, flips at full stick.</dd>

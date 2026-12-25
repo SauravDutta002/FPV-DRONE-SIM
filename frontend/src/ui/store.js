@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { DEFAULTS, save, settings } from '../settings.js';
 import { PILOT_COLORS } from '../net/net.js';
 import { Wizard } from '../input/wizard.js';
+import { TOUCH } from '../input/touch.js';
 
 const REASONS = { 'no-room': 'No room with that code. Check it with whoever made the room.', full: 'That room already has four pilots.', short: 'Codes are five characters long.' };
 const HOSTED = import.meta.env.VITE_SERVER_URL;
@@ -93,7 +94,7 @@ class UI {
     if (this.app.state === 'menu') this.show('join');
   }
   leave() { const a = this.app; a.net.close(); for (const id of [...a.remotes.keys()]) a.dropRemote(id); a.drone.setColor(PILOT_COLORS[0]); a.respawn(true); this.show('home'); }
-  async copyInvite() { const u = `${location.origin}${location.pathname}?room=${this.app.net.room.code}`; try { await navigator.clipboard.writeText(u); this.toast('Invite link copied'); } catch { this.toast(u); } }
+  async copyInvite() { const u = `${location.origin}${location.pathname}?room=${this.app.net.room.code}`; if (TOUCH && navigator.share) { try { await navigator.share({ title: 'Fly with me in Kestrel FPV', url: u }); return; } catch (e) { if (e.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(u); this.toast('Invite link copied'); } catch { this.toast(u); } }
 }
 
 export const ui = new UI();

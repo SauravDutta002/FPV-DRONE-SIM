@@ -4,6 +4,7 @@ import { LOCATIONS } from '../world/layout.js';
 import { fmt } from '../game/race.js';
 import { settings } from '../settings.js';
 import Gimbals from './Gimbals.jsx';
+import { TOUCH } from '../input/touch.js';
 import { ui, useFrame, useUI } from './store.js';
 
 export function Segments({ label, options, value, onChange, disabled }) {
@@ -52,8 +53,8 @@ export function Times({ disabled }) {
 export function RadioCard() {
   const { input } = useUI().app, pad = input.pad;
   return <aside className="radio"><LiveSticks /><div>
-    <b>{pad ? input.name : 'No transmitter yet'}</b>
-    <p>{!pad ? 'Plug your transmitter in by USB, choose Joystick mode on its screen, then move a stick.' : input.cfg.calibrated ? 'Calibrated and ready.' : 'Using the standard AETR channel order. Calibrate to be sure.'}</p>
+    <b>{pad ? input.name : TOUCH ? 'On-screen sticks' : 'No transmitter yet'}</b>
+    <p>{!pad ? TOUCH ? 'Or connect a transmitter by USB cable and adapter.' : 'Plug your transmitter in by USB, choose Joystick mode on its screen, then move a stick.' : input.cfg.calibrated ? 'Calibrated and ready.' : 'Using the standard AETR channel order. Calibrate to be sure.'}</p>
     <button onClick={() => ui.show('radio')}>{pad ? 'Set up channels' : 'How to connect'}</button>
   </div></aside>;
 }

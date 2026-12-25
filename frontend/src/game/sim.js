@@ -5,8 +5,8 @@ import { DroneModel } from '../render/drone.js';
 import { Post } from '../render/post.js';
 import { Terrain, HALF, MAP, WATER, useMap } from '../world/terrain.js';
 import { GRID, LOCATIONS, addColliders, buildFlora, buildGates, buildStructures, gateSolids } from '../world/layout.js';
-import { Ground, Grass } from '../world/ground.js';
-import { Forest } from '../world/forest.js';
+import { Ground, Grass, HEIGHTS } from '../world/ground.js';
+import { CUT, Forest } from '../world/forest.js';
 import { Gates, Structures, buildMaterials } from '../world/structures.js';
 import { buildTown, townColliders } from '../world/town.js';
 import { TownView } from '../world/townview.js';
@@ -22,11 +22,13 @@ import { settings, save } from '../settings.js';
 import { clamp, smoothstep } from '../core/math.js';
 import { Pacer } from '../core/pacer.js';
 import { ui } from '../ui/store.js';
+import { TOUCH, fullscreen, stayAwake } from '../input/touch.js';
 import { OSD } from '../ui/osd.js';
 
 const DT = 0.001;
 const QUALITY = {
   low: { dpr: 0.8, samples: 0, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 40, detail: 0.5 },
+  mobile: { dpr: 1.3, samples: 2, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 34, detail: 0.5 },
   medium: { dpr: 1, samples: 2, shadow: 1024, grass: 11000, radius: 27, bloom: true, trees: 58, detail: 0.8 },
   high: { dpr: 1.5, samples: 4, shadow: 2048, grass: 30000, radius: 42, bloom: true, trees: 90, detail: 1.2 },
   ultra: { dpr: 2, samples: 4, shadow: 4096, grass: 70000, radius: 62, bloom: true, trees: 140, detail: 1.8 },
@@ -42,12 +44,12 @@ export class Sim {
     try { r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); } catch {
       ui.progress('This browser could not start WebGL 2. Turn on hardware acceleration in the browser settings, then reload.'); return;
     }
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.enabled = true; r.info.autoReset = false; r.debug.checkShaderErrors = import.meta.env.DEV;
+    HEIGHTS.float = r.extensions.has('OES_texture_float_linear'); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.enabled = true; r.info.autoReset = false; r.debug.checkShaderErrors = import.meta.env.DEV;
     this.scene = new THREE.Scene(); this.scene.fog = new THREE.FogExp2(0xffffff, 0.0005);
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.08, 170000);
     await step('Loading the valley', 0.1);
     this.loc = LOCATIONS.find((l) => l.id === settings.location) || LOCATIONS[0]; const first = this.fetchMap(this.loc.map);
-    this.noise = makeNoise(); this.shade = new Shade(); shareTextures(this.noise, this.shade.tex); this.scans = await loadScans(this.quality === 'low');
+    this.noise = makeNoise(); this.shade = new Shade(); shareTextures(this.noise, this.shade.tex); this.scans = await loadScans(['low', 'mobile'].includes(this.quality));
     await this.buildWorld(this.loc.map, await first, 0.3);
     this.gatesView = new Gates(); this.scene.add(this.gatesView.group);
     this.sun = new THREE.DirectionalLight(0xffffff, 3); this.sun.castShadow = true; this.fill = new THREE.PointLight(0xfff0dd, 0, 4, 1.6); this.scene.add(this.sun, this.sun.target, this.fill);
@@ -114,7 +116,7 @@ export class Sim {
     if (settings.quality !== 'auto') return settings.quality;
     if (!this.guess) {
       const gl = this.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), n = String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-      this.guess = /swiftshader|llvmpipe|basic render/i.test(n) ? 'low' : /RTX|RX [5-9]\d{3}|Apple M|Arc/i.test(n) ? 'high' : 'medium';
+      this.guess = TOUCH ? 'mobile' : /swiftshader|llvmpipe|basic render/i.test(n) ? 'low' : /RTX|RX [5-9]\d{3}|Apple M|Arc/i.test(n) ? 'high' : 'medium';
     }
     return this.guess;
   }
@@ -124,7 +126,7 @@ export class Sim {
     const c = this.sun.shadow.camera, e = (this.shadowR = q.shadow >= 4096 ? 95 : q.shadow >= 2048 ? 65 : 42); c.left = c.bottom = -e; c.right = c.top = e; c.near = 1; c.far = 700; c.updateProjectionMatrix(); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.06;
     if (this.grass) { this.scene.remove(this.grass.mesh); this.grass.mesh.geometry.dispose(); this.grass.mesh.material.dispose(); this.grass = null; }
     if (q.grass) { this.grass = new Grass(this.ground, this.noise, this.scans, q.grass, q.radius); this.scene.add(this.grass.mesh); }
-    this.post.configure(q); this.resize();
+    CUT.value = q.samples ? 0.02 : 0.5; this.post.configure(q); this.resize();
   }
   resize() { const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, this.q.dpr) * (this.q.dpr < 1 ? this.q.dpr : 1) * this.pacer.scale; this.renderer.setPixelRatio(d); this.renderer.setSize(w, h, false); this.post.size(w, h, d); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   applyTune() { this.fc.pids = settings.pids; this.fc.rates = settings.rates; }
@@ -181,14 +183,15 @@ export class Sim {
   }
   crash(v) { if (this.crashed) return; this.crashed = true; this.armed = false; this.crashT = 0; this.audio.hit(v); }
 
-  fly() { if (this.busy) return; this.audio.start(); this.audio.setVolume(settings.volume); this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.osd.show(true); this.respawn(); save(); }
-  pause() { if (this.state !== 'fly') return; this.state = 'pause'; this.input.capture = false; this.audio.update(this.quad, 0, 0, false); this.ui.show('pause'); }
-  resume() { this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.last = performance.now(); }
-  toMenu() { this.state = 'menu'; this.input.capture = false; this.osd.show(false); this.audio.update(this.quad, 0, 0, false); this.respawn(true); this.lock = 0; this.ui.show(this.net.online ? 'room' : 'home'); }
+  fly() { if (this.busy) return; fullscreen(); stayAwake(true); this.audio.start(); this.audio.setVolume(settings.volume); this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.osd.show(true); this.respawn(); save(); }
+  pause() { if (this.state !== 'fly') return; stayAwake(false); this.state = 'pause'; this.input.capture = false; this.audio.update(this.quad, 0, 0, false); this.ui.show('pause'); }
+  resume() { fullscreen(); stayAwake(true); this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.last = performance.now(); }
+  toMenu() { stayAwake(false); this.state = 'menu'; this.input.capture = false; this.osd.show(false); this.audio.update(this.quad, 0, 0, false); this.respawn(true); this.lock = 0; this.ui.show(this.net.online ? 'room' : 'home'); }
 
   bind() {
     addEventListener('resize', () => this.resize());
-    addEventListener('pointerdown', () => this.ctxResume()); addEventListener('blur', () => { if (this.state === 'fly' && !this.net.online && !this.radio) this.pause(); });
+    addEventListener('pointerdown', () => this.ctxResume()); document.addEventListener('visibilitychange', () => { if (document.hidden && !this.net.online) this.pause(); });
+    addEventListener('blur', () => { if (!TOUCH && this.state === 'fly' && !this.net.online && !this.radio) this.pause(); });
     this.input.addEventListener('device', ({ detail }) => { this.ui.device(); if (detail) this.ui.toast(`${this.input.name} connected`); else if (this.ready) { this.ui.toast('Controller disconnected'); if (this.state === 'fly') { this.arm(false); this.pause(); } } });
     this.input.addEventListener('key', ({ detail: k }) => {
       if (k === 'Escape') { if (this.state === 'fly') this.pause(); else if (this.state === 'pause' && this.ui.name === 'pause') this.resume(); else this.ui.back(); return; }

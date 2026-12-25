@@ -43,6 +43,13 @@ Both towns are 5.2 km square. Terrain, roads, railway, tree cover, and the posit
 
 Calibration is stored in the browser, separately for each radio.
 
+## On a phone or tablet
+
+Open the site and tap. It fills the screen and turns sideways, and two thumb sticks appear: left to climb and turn, right to move. Connect a transmitter and they disappear.
+
+- **iPhone:** Safari does not let websites turn the screen, so turn the phone yourself. For full screen, use **Share > Add to Home Screen** and open it from there.
+- To try the phone controls on a computer, add `?touch` to the address.
+
 ## Fly with friends
 
 One pilot presses **Fly with friends**, then **Make a room**. The others enter the five-character code or open the invite link. The host picks the location and starts races.

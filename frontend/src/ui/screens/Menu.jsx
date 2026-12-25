@@ -4,6 +4,7 @@ import { PILOT_COLORS } from '../../net/net.js';
 import { settings } from '../../settings.js';
 import { Check, Credits, Menu, Places, Times } from '../parts.jsx';
 import { ui, useUI } from '../store.js';
+import { TOUCH } from '../../input/touch.js';
 
 const Calm = () => <Check label="Calm cruise" note="Still air, soft music, a gliding camera and no crashes" value={settings.calm} onChange={(v) => ui.set('calm', v)} />;
 
@@ -11,11 +12,11 @@ export function Home() {
   useUI();
   return <Menu>
     <h1>Kestrel</h1>
-    <p className="lede">Real quad physics, flown with your own transmitter.</p>
+    <p className="lede">{TOUCH ? 'Real quad physics. Fly with your thumbs, or plug in a transmitter.' : 'Real quad physics, flown with your own transmitter.'}</p>
     <Places current={settings.location} />
     <Times />
     <Calm />
-    <div className="cta"><button className="go" autoFocus onClick={() => ui.app.fly()}>Fly</button><button className="alt" onClick={() => ui.show('join')}>Fly with friends</button></div>
+    <div className="cta"><button className="go" autoFocus={!TOUCH} onClick={() => ui.app.fly()}>Fly</button><button className="alt" onClick={() => ui.show('join')}>Fly with friends</button></div>
     <Credits location={settings.location} />
   </Menu>;
 }
@@ -50,13 +51,13 @@ export function Room() {
   const host = net.isHost, race = LOCATIONS.find((l) => l.id === room.location).kind === 'race';
   return <Menu>
     <button className="bk" onClick={() => ui.leave()}>Leave room</button>
-    <div className="rc"><div><span>Room code</span><strong>{room.code}</strong></div><button className="alt" onClick={() => ui.copyInvite()}>Copy invite link</button></div>
+    <div className="rc"><div><span>Room code</span><strong>{room.code}</strong></div><button className="alt" onClick={() => ui.copyInvite()}>{TOUCH ? 'Invite friends' : 'Copy invite link'}</button></div>
     <Crew room={room} me={net.id} />
     {!host && <p className="lede sm">The host picks the location.</p>}
     <Places current={room.location} disabled={!host} />
     <Times disabled={!host} />
     <Calm />
-    <div className="cta"><button className="go" autoFocus onClick={() => ui.app.fly()}>Fly</button>{race && host && <button className="alt" onClick={() => ui.race()}>Start race for everyone</button>}</div>
+    <div className="cta"><button className="go" autoFocus={!TOUCH} onClick={() => ui.app.fly()}>Fly</button>{race && host && <button className="alt" onClick={() => ui.race()}>Start race for everyone</button>}</div>
   </Menu>;
 }
 
@@ -64,7 +65,7 @@ export function Pause() {
   const { app } = useUI();
   return <><div className="veil" /><main className="pause">
     <h2>Paused</h2>
-    <button className="go" autoFocus onClick={() => app.resume()}>Keep flying</button>
+    <button className="go" autoFocus={!TOUCH} onClick={() => app.resume()}>Keep flying</button>
     {app.race.gates.length > 0 && app.net.isHost && <button onClick={() => ui.race()}>Start race for everyone</button>}
     <button onClick={() => ui.restart()}>Restart from the pad</button>
     <button onClick={() => ui.show('radio')}>Transmitter</button>

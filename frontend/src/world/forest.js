@@ -16,6 +16,9 @@ const TINTS = `vec3 tint(float sp, float c){ float s = mod(sp,4.); vec3 t = s < 
 // Leaves pass some light: brightest looking toward the sun, never quite black in shade
 const GLOW = '{ vec3 wp = worldAt(); float k = pow(max(dot(normalize(wp-cameraPosition),aSunDir),0.),3.); outgoingLight += diffuseColor.rgb*(aSunCol*(.035+.09*k)*sunAt(wp)+aFog*(.46+.22*(vec4(normal,0.)*viewMatrix).y)); }\n#include <opaque_fragment>';
 
+/** Below this coverage a distant tree pixel is dropped. Without multisampling there is no soft edge to keep. */
+export const CUT = { value: 0.02 };
+
 export class Forest {
   constructor(flora, renderer, noise, scans, town = false) {
     this.group = new THREE.Group(); this.R = { value: 60 }; this.T = scans.trees; this.store(flora.trees, town); this.nearTrees(scans); this.farTrees();
@@ -86,7 +89,7 @@ export class Forest {
     const { far, normals, meshes } = this.T, { n, start, P, B } = this, F = (a) => a.map((v) => v.toFixed(4)).join(',');
     const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaToCoverage: true });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { far: { value: far }, nrm: { value: normals }, uR: this.R });
+      Object.assign(s.uniforms, { far: { value: far }, nrm: { value: normals }, uR: this.R, uCut: CUT });
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
         attribute vec4 pA, pB; uniform float uR; varying vec3 vF; varying vec2 vRot; varying vec3 vTint; varying float vDs; ${TINTS}
         const float WD[4] = float[4](${F(meshes.map((q) => q.W))}); const vec3 HH[4] = vec3[4](${meshes.map((q) => `vec3(${F(q.half)})`).join(',')});`)
@@ -96,8 +99,8 @@ export class Forest {
           vec2 q = uv*2.-1.; float hh = row < .5 ? HH[id].x : row < 1.5 ? HH[id].y : HH[id].z;
           vec3 transformed = (mid+rt*q.x*WD[id]*H*pB.w*1.992+up*q.y*hh*H)*step(uR-${FADE}., vDs);
           vF = vec3((col+uv.x)/8., (row+uv.y)/3., float(id)); vRot = vec2(cos(yaw),sin(yaw)); vTint = tint(sp, pB.z);`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform mediump sampler2DArray far, nrm; uniform float uR; varying vec3 vF, vTint; varying vec2 vRot; varying float vDs; ${BAYER}`)
-        .replace('#include <map_fragment>', `if (dither(gl_FragCoord.xy) >= smoothstep(uR-${FADE}., uR, vDs)) discard; vec4 tx = texture(far, vF, -.5); float al = clamp((tx.a-.30)/max(fwidth(tx.a),.10)+.5, 0., 1.); if (al < .02) discard; diffuseColor = vec4(tx.rgb*vTint, al);`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform mediump sampler2DArray far, nrm; uniform float uR, uCut; varying vec3 vF, vTint; varying vec2 vRot; varying float vDs; ${BAYER}`)
+        .replace('#include <map_fragment>', `if (dither(gl_FragCoord.xy) >= smoothstep(uR-${FADE}., uR, vDs)) discard; vec4 tx = texture(far, vF, -.5); float al = clamp((tx.a-.30)/max(fwidth(tx.a),.10)+.5, 0., 1.); if (al < uCut) discard; diffuseColor = vec4(tx.rgb*vTint, al);`)
         .replace('#include <normal_fragment_begin>', 'vec3 nl = texture(nrm, vF).xyz*2.-1.; nl.xz = vec2(nl.x*vRot.x+nl.z*vRot.y, -nl.x*vRot.y+nl.z*vRot.x); vec3 normal = normalize((viewMatrix*vec4(nl,0.)).xyz); vec3 nonPerturbedNormal = normal; float faceDirection = 1.;')
         .replace('#include <opaque_fragment>', GLOW);
     };
