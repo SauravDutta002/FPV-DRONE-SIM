@@ -20,6 +20,9 @@ export class CollisionWorld {
       const ex = Math.abs(s.c) * s.w / 2 + Math.abs(s.s) * s.d / 2, ez = Math.abs(s.s) * s.w / 2 + Math.abs(s.c) * s.d / 2;
       x0 = s.x - ex; x1 = s.x + ex; z0 = s.z - ez; z1 = s.z + ez;
       s.y0 = s.y - s.h / 2; s.y1 = s.y + s.h / 2;
+    } else if (s.k === 'poly') {
+      // Upright prism with any outline: p is a flat list x, z, x, z
+      x0 = z0 = 1e9; x1 = z1 = -1e9; for (let i = 0; i < s.p.length; i += 2) { x0 = Math.min(x0, s.p[i]); x1 = Math.max(x1, s.p[i]); z0 = Math.min(z0, s.p[i + 1]); z1 = Math.max(z1, s.p[i + 1]); }
     } else if (s.k === 'cyl') {
       x0 = s.x - s.r; x1 = s.x + s.r; z0 = s.z - s.r; z1 = s.z + s.r;
     } else {
@@ -78,6 +81,15 @@ export class CollisionWorld {
           nx = ex * Math.sign(lx) / l; ny = ey * Math.sign(ly) / l; nz = ez * Math.sign(lz) / l; d = r - l;
         }
         if (d > o.d) { o.d = d; o.nx = nx * s.c + nz * s.s; o.ny = ny; o.nz = -nx * s.s + nz * s.c; }
+      } else if (s.k === 'poly') {
+        const p = s.p, n = p.length; let inside = false, best = 1e18, ex = 0, ez = 0;
+        for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+          const ax = p[j], az = p[j + 1], bx = p[i], bz = p[i + 1]; if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) inside = !inside;
+          const vx = bx - ax, vz = bz - az, u = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1))), cx = ax + vx * u, cz = az + vz * u, q = (x - cx) ** 2 + (z - cz) ** 2; if (q < best) { best = q; ex = cx; ez = cz; }
+        }
+        const side = Math.sqrt(best), up = y - s.y1; if (!inside && side > r) continue;
+        if (inside && up > -Math.max(0.6, side) && up < r) { if (r - up > o.d) { o.d = r - up; o.nx = 0; o.ny = 1; o.nz = 0; } }
+        else if (up < 0) { const d = inside ? r + side : r - side, l = side || 1e-6, k = inside ? -1 : 1; if (d > o.d) { o.d = d; o.nx = k * (x - ex) / l; o.ny = 0; o.nz = k * (z - ez) / l; } }
       } else if (s.k === 'cyl') {
         const dx = x - s.x, dz = z - s.z, l = Math.hypot(dx, dz) || 1e-6;
         if (l > s.r + r) continue;

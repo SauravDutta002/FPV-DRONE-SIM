@@ -52,7 +52,7 @@ export function Times({ disabled }) {
 /** The licences of the town data ask for credit wherever the maps are shown. */
 export function Credits({ location }) {
   if (LOCATIONS.find((l) => l.id === location)?.map === 'valley') return null;
-  return <p className="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, Microsoft building footprints, ESA WorldCover, Terrain Tiles</p>;
+  return <p className="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, Microsoft and Google Open Buildings, ESA WorldCover, Terrain Tiles. Contains modified Copernicus Sentinel data 2026</p>;
 }
 
 /** Frame shared by the menu screens: a quiet top line, and everything else along the bottom. */

@@ -6,7 +6,7 @@ const STONE = 0x9a948a, GREY = 0x8f9896, CREAM = 0xf0e6d0, ORANGE = 0xd9662a, YE
 
 export const RIVER_PLACES = {
   rishikesh: [['Lakshman Jhula', 1536, -1290, 95], ['Trayambakeshwar Temple', 1644, -1309, 60], ['Ram Jhula', 46, -946, 120], ['Janki Setu', -512, -181, 150], ['Parmarth Niketan Ghat', -235, -505, 70], ['Swargashram clock tower', -232, -486, 25], ['Gita Bhawan', -134, -100, 90], ['Triveni Ghat', -1226, 1264, 120], ['Beatles Ashram', -172, 300, 110], ['Sivananda Ashram', -140, -1138, 70], ['Gurudwara Hemkunt Sahib', -971, 301, 70], ['Bharat Mandir', -1156, 962, 60], ['Tapovan', 778, -1649, 150], ['Neem Beach', 1704, -2055, 110], ['Muni Ki Reti', -746, -558, 110], ['Meditation Beach', 815, -1116, 70]],
-  raiwala: [['Raiwala Junction', -2359, -147, 120], ['Song river railway bridge', -1335, -2202, 90], ['Song river road bridge', -1290, -2620, 200], ['Ganga and Song meeting', 1330, -620, 170], ['Raiwala', -1869, 700, 220], ['Pratham Yoga', 575, -1247, 60], ['Rajaji forest', 2100, 1500, 260], ['Ganga sandbars', 1900, 300, 260]],
+raiwala: [['Raiwala Junction', -1752, -450, 120], ['Song river railway bridge', -735, -2502, 100], ['Song river road bridge', -690, -2920, 180], ['Raiwala', -1300, 720, 200], ['Pratitnagar', -612, -20, 160], ['Raiwala Cantonment', -1300, 1500, 260], ['Song meets the Ganga', 2080, -640, 180], ['Ganga gravel beds', 1750, 700, 260], ['Chilla power canal', 2650, 2200, 220], ['Rajaji forest', -2300, -1500, 300]],
 };
 
 export function buildRiver(c) {
@@ -77,9 +77,9 @@ export function buildRiver(c) {
 
   // ---------- Helpers for the banks ----------
   /** Which way the river lies from a point on land, and how far: the average direction of the nearest water, so banks come out straight. */
-  const toWater = (x, z) => { let near = 1e9; const hits = []; for (let a = 0; a < 6.283; a += 0.1) for (let r = 2; r < 160; r += 2) if (t.height(x + Math.cos(a) * r, z + Math.sin(a) * r) < -0.2) { hits.push([r, Math.cos(a), Math.sin(a)]); near = Math.min(near, r); break; } let dx = 0, dz = 0; for (const [r, c2, s2] of hits) if (r < near + 14) { dx += c2; dz += s2; } const l = Math.hypot(dx, dz) || 1; return [near, dx / l, dz / l]; };
+  const toWater = (x, z) => { let near = 1e9; const hits = []; for (let a = 0; a < 6.283; a += 0.1) for (let r = 2; r < 160; r += 2) if (t.depth(x + Math.cos(a) * r, z + Math.sin(a) * r) > 0.2) { hits.push([r, Math.cos(a), Math.sin(a)]); near = Math.min(near, r); break; } let dx = 0, dz = 0; for (const [r, c2, s2] of hits) if (r < near + 14) { dx += c2; dz += s2; } const l = Math.hypot(dx, dz) || 1; return [near, dx / l, dz / l]; };
   /** The nearest dry ground, for places the map marks at the water's edge. */
-  const ashore = (x, z) => { if (t.height(x, z) > 0.5) return [x, z]; for (let r = 2; r < 160; r += 2) for (let a = 0; a < 6.283; a += 0.1) if (t.height(x + Math.cos(a) * r, z + Math.sin(a) * r) > 0.5) return [x + Math.cos(a) * (r + 5), z + Math.sin(a) * (r + 5)]; return [x, z]; };
+  const ashore = (x, z) => { if (t.depth(x, z) < -0.5) return [x, z]; for (let r = 2; r < 160; r += 2) for (let a = 0; a < 6.283; a += 0.1) if (t.depth(x + Math.cos(a) * r, z + Math.sin(a) * r) < -0.5) return [x + Math.cos(a) * (r + 5), z + Math.sin(a) * (r + 5)]; return [x, z]; };
   /** Bathing steps running along the bank, from the promenade down into the water. */
   const ghat = (x0, z0, len, col = 0xd9c3a8, top = 3.6) => {
     const [x, z] = ashore(x0, z0), [r, dx, dz] = toWater(x, z), ex = x + dx * (r + 1.5), ez = z + dz * (r + 1.5), yaw = Math.atan2(-dx, -dz), n = Math.round((top + 0.9) / 0.38); let px = 0, pz = 0; claim(ex - dx * n * 0.45, ez - dz * n * 0.45, len * 0.55);
@@ -115,8 +115,8 @@ export function buildRiver(c) {
     for (let i = 0; i < 12; i++) { const x = -196 + (i % 6) * 15 + (i > 5 ? 7 : 0), z = 268 + Math.floor(i / 6) * 17 + (i % 3) * 3, g = t.height(x, z); claim(x, z, 5); cyl('stone', x, z, g - 1.5, g + 2.3, 2.3, 0xa7a196, true, 2.1); cyl('stone', x, z, g + 2.3, g + 4.1, 2.1, 0x9c968b, true, 1.1); cyl('stone', x, z, g + 4.1, g + 4.8, 1.1, 0x918b80, true, 0.3); box('glass', x, g + 1.1, z + 2.28, 1, 1.9, 0.1, 0x2c2a26, false); }
   } else {
     // Raiwala Junction: two platforms with sheds, and the station house
-    const x = -2352, z = -150, g = t.height(x, z), yaw = c.along(x, z); claim(x, z, 34); const F = frame(x, g, z, yaw); for (const s of [-1, 1]) { F.box('concrete', 0, 0.1, s * 11, 190, 1.5, 6, 0xb6afa2); F.box('paint', 0, 0.9, s * 8.05, 190, 0.08, 0.35, YELLOW, false); for (let i = -3; i <= 3; i++) { F.cyl('steel', i * 13, s * 11, 0.5, 5, 0.12, 0x3c6a8a); lamps.push([...F.at(i * 13 + 6, s * 11).slice(0, 1), g + 4.6, F.at(i * 13 + 6, s * 11)[1]]); } F.box('metal', 0, 5.1, s * 11, 84, 0.18, 7, 0x8a3a2c); } F.box('house', 0, 3.4, 22, 34, 6, 9, 0xe9d9b0); F.roof('tin', 0, 6.4, 22, 36, 3, 11, 0x9c3b2a, 0xe9d9b0); F.box('paint', 0, 4, 14.2, 7, 1.5, 0.15, YELLOW);
-    for (const [a, b, w, h] of [[-1860, 1030, 8, 20], [-1212, 300, 6, 16], [600, -1190, 7, 18]]) shikhara(a, b, w, h); ghat(1180, -560, 40);
+    const x = -1752, z = -450, g = t.height(x, z), yaw = c.along(x, z); claim(x, z, 34); const F = frame(x, g, z, yaw); for (const s of [-1, 1]) { F.box('concrete', 0, 0.1, s * 11, 190, 1.5, 6, 0xb6afa2); F.box('paint', 0, 0.9, s * 8.05, 190, 0.08, 0.35, YELLOW, false); for (let i = -3; i <= 3; i++) { F.cyl('steel', i * 13, s * 11, 0.5, 5, 0.12, 0x3c6a8a); lamps.push([...F.at(i * 13 + 6, s * 11).slice(0, 1), g + 4.6, F.at(i * 13 + 6, s * 11)[1]]); } F.box('metal', 0, 5.1, s * 11, 84, 0.18, 7, 0x8a3a2c); } F.box('house', 0, 3.4, 22, 34, 6, 9, 0xe9d9b0); F.roof('tin', 0, 6.4, 22, 36, 3, 11, 0x9c3b2a, 0xe9d9b0); F.box('paint', 0, 4, 14.2, 7, 1.5, 0.15, YELLOW);
+    for (const [a, b, w, h] of [[-1290, 742, 8, 20], [-612, 10, 6, 16]]) shikhara(a, b, w, h);
   }
   return out;
 }

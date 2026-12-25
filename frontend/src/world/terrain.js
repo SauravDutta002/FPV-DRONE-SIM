@@ -6,7 +6,7 @@ export const MAPS = {
   valley: { id: 'valley', size: 2800, file: 'terrain.bin', mask: 1400, water: true, haze: 1, falloff: 0.0042 },
   mussoorie: { id: 'mussoorie', size: 5200, file: 'maps/mussoorie.bin', mask: 2048, town: true, haze: 0.13, falloff: 0.0011 },
   rishikesh: { id: 'rishikesh', size: 5200, file: 'maps/rishikesh.bin', mask: 2048, town: true, water: true, river: true, haze: 0.17, falloff: 0.0016 },
-  raiwala: { id: 'raiwala', size: 5200, file: 'maps/raiwala.bin', mask: 2048, town: true, water: true, river: true, haze: 0.2, falloff: 0.0018 },
+  raiwala: { id: 'raiwala', size: 6400, file: 'maps/raiwala.bin', mask: 2400, town: true, water: true, river: true, levels: true, photo: true, haze: 0.2, falloff: 0.0018 },
   shimla: { id: 'shimla', size: 5200, file: 'maps/shimla.bin', mask: 2048, town: true, haze: 0.13, falloff: 0.0011 },
 };
 // Live bindings: useMap() switches every importer to the new map's dimensions
@@ -88,6 +88,15 @@ export class Terrain {
     return o;
   }
 
+  /** Where each channel has its own water level: heights in 2 cm steps from -20 m. */
+  setLevels(buffer) { this.L = Float32Array.from(new Uint16Array(buffer), (v) => v * 0.02 - 20); }
+  /** Height of the water surface here, whether or not the ground is below it. */
+  waterAt(x, z) {
+    const L = this.L; if (!L) return WATER; const g = clamp((x + HALF) / STEP, 0, CELLS - 0.001), q = clamp((z + HALF) / STEP, 0, CELLS - 0.001), i = Math.floor(g), j = Math.floor(q), u = g - i, v = q - j, k = j * N + i;
+    return (L[k] * (1 - u) + L[k + 1] * u) * (1 - v) + (L[k + N] * (1 - u) + L[k + N + 1] * u) * v;
+  }
+  /** Depth of water, negative on land. */
+  depth(x, z) { return this.waterAt(x, z) - this.height(x, z); }
   /** Surface height including water. */
-  surface(x, z) { return Math.max(this.height(x, z), WATER); }
+  surface(x, z) { return Math.max(this.height(x, z), this.waterAt(x, z)); }
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { HALF, Terrain, useMap } from '../src/world/terrain.js';
+import { HALF, MAPS, Terrain, useMap } from '../src/world/terrain.js';
 import { LOCATIONS, addColliders } from '../src/world/layout.js';
 import { buildTown, townColliders } from '../src/world/town.js';
 import { CollisionWorld } from '../src/physics/colliders.js';
@@ -12,7 +12,7 @@ const ALT = { mussoorie: [['Lal Tibba', 2290, 25], ['Gun Hill', 2122, 40]], shim
 
 for (const id of ['mussoorie', 'shimla', 'rishikesh', 'raiwala']) {
   useMap(id);
-  const D = JSON.parse(new TextDecoder().decode(read(id + '.json'))); if (D.bridges) D.flow = read(id + '-flow.bin'); const none = 0, t = new Terrain(read(id + '.bin').buffer, D.h0 || 0, D.hs), loc = LOCATIONS.find((l) => l.id === id), town = buildTown(id, D, t.cover, t, [loc.spawn]), size = HALF;
+  const D = JSON.parse(new TextDecoder().decode(read(id + '.json'))); if (D.bridges) D.flow = read(id + '-flow.bin'); const none = 0, t = new Terrain(read(id + '.bin').buffer, D.h0 || 0, D.hs), lev = MAPS[id].levels ? (D.levels = read(id + '-level.bin').buffer, t.setLevels(D.levels)) : 0, loc = LOCATIONS.find((l) => l.id === id), town = buildTown(id, D, t.cover, t, [loc.spawn]), size = HALF;
   console.log(id, 'homes', town.houses.length, 'trees', town.trees.length, 'structures', town.list.length, 'lamps', town.lamps.length, 'track', town.track.length * 2, 'm');
   if (ALT[id]) test(`${id}: landmarks stand at their true altitude`, () => { for (const [n, m, tol] of ALT[id]) { const p = town.places.find((q) => q.name === n); assert.ok(p, n); assert.ok(Math.abs(p.y + D.base - m) < tol, `${n} ${(p.y + D.base).toFixed(0)} m, expected ${m}`); } });
   test(`${id}: launch pads are level and clear`, () => {

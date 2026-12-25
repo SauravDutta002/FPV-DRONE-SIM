@@ -9,13 +9,14 @@ export class TownView {
     this.group = new THREE.Group(); this.town = town; this.t = 0; const B = new Map(), c = new THREE.Color(), M = new THREE.Matrix4();
     const at = (m, x, z) => { const k = `${m}|${Math.floor(x / 420)}|${Math.floor(z / 420)}`; if (!B.has(k)) B.set(k, new Batch()); return B.get(k); };
     for (const h of town.houses) {
+      if (h.poly) { this.outline(h, at, c); continue; }
       const k = Math.cos(h.yaw), n = Math.sin(h.yaw), P = (x, y, z) => [h.x + x * k + z * n, y, h.z - x * n + z * k], D = (x, y, z) => [x * k + z * n, y, -x * n + z * k];
       const w = h.w / 2, d = h.d / 2, wall = c.setHex(h.wall).toArray(), tin = c.setHex(h.tin).toArray(), g = at('house', h.x, h.z), H = h.y1 - h.y0;
       const side = (a, b, nn, len, i) => { const bays = Math.max(1, Math.round(len / (h.grand ? 3.6 : 2.7))); g.quad(P(a[0], h.y0, a[1]), P(b[0], h.y0, b[1]), P(b[0], h.y1, b[1]), P(a[0], h.y1, a[1]), D(...nn), 1, 1, wall); const o = ((h.seed * 7 + i * 61) % 256) * 64, v = -(H % 3), e = o + bays * 2.7; g.U.last(o, v, e, v, e, v + H, o, v + H); };
       side([-w, d], [w, d], [0, 0, 1], h.w, 0); side([w, -d], [-w, -d], [0, 0, -1], h.w, 1); side([w, d], [w, -d], [1, 0, 0], h.d, 2); side([-w, -d], [-w, d], [-1, 0, 0], h.d, 3);
       if (h.roof === 'flat') {
         const r = at('concrete', h.x, h.z), grey = [0.52, 0.5, 0.46]; r.quad(P(-w, h.y1 - 0.05, d), P(w, h.y1 - 0.05, d), P(w, h.y1 - 0.05, -d), P(-w, h.y1 - 0.05, -d), [0, 1, 0], h.w, h.d, grey);
-        const wallBox = (x, z, a, b) => at('plaster', h.x, h.z).box(M.makeRotationY(h.yaw).setPosition(...P(x, h.y1 + 0.35, z)), a, 0.9, b, wall); wallBox(0, d, h.w + 0.2, 0.16); wallBox(0, -d, h.w + 0.2, 0.16); wallBox(w, 0, 0.16, h.d); wallBox(-w, 0, 0.16, h.d);
+        const wallBox = (x, z, a, b) => h.small ? 0 : at('plaster', h.x, h.z).box(M.makeRotationY(h.yaw).setPosition(...P(x, h.y1 + 0.35, z)), a, 0.9, b, wall); wallBox(0, d, h.w + 0.2, 0.16); wallBox(0, -d, h.w + 0.2, 0.16); wallBox(w, 0, 0.16, h.d); wallBox(-w, 0, 0.16, h.d);
         const s = h.seed; if (s % 3) { const x = (s % 7 / 7 - 0.4) * h.w * 0.7, z = (s % 5 / 5 - 0.4) * h.d * 0.7, p = P(x, h.y1, z); at('paint', h.x, h.z).tube([p[0], p[1] + 0.3, p[2]], [p[0], p[1] + 1.7, p[2]], 0.62, 0.55, s % 2 ? [0.025, 0.026, 0.03] : [0.05, 0.12, 0.3], 10, true); }
         if (s % 4 === 1 && h.w > 7) at('plaster', h.x, h.z).box(M.makeRotationY(h.yaw).setPosition(...P(-w * 0.5, h.y1 + 1.2, -d * 0.4)), 2.6, 2.4, 2.4, wall);
       } else {
@@ -40,6 +41,7 @@ export class TownView {
       }
       // Washing on the roof, a dish, a drainpipe
       if (h.roof === 'flat' && S % 3 === 1 && h.w > 6) { const lx = w * 0.7, z = d * 0.35, c2 = [[0.7, 0.68, 0.62], [0.5, 0.08, 0.06], [0.08, 0.2, 0.42], [0.7, 0.45, 0.08], [0.1, 0.32, 0.2]]; at('fabric', h.x, h.z); for (let i = 0; i < 6; i++) { const x = -lx + i * lx * 2 / 6; at('fabric', h.x, h.z).quad(P(x, h.y1 + 0.85, z), P(x + lx * 0.27, h.y1 + 0.85, z), P(x + lx * 0.27, h.y1 + 1.75, z), P(x, h.y1 + 1.75, z), D(0, 0, 1), 1, 1, c2[(S + i * 3) % 5]); } for (const x of [-lx, lx]) at('steel', h.x, h.z).box(M4(x, h.y1 + 0.9, z), 0.05, 1.8, 0.05, [0.2, 0.2, 0.2]); }
+      if (h.small) continue;
       if (S % 2) { const p = P(w * 0.62, h.y1 + (h.roof === 'flat' ? 1.3 : h.rh * 0.3 + 0.5), d * 0.55), q = D(0.3, 0.5, 0.8); at('paint', h.x, h.z).tube(p, [p[0] + q[0] * 0.14, p[1] + q[1] * 0.14, p[2] + q[2] * 0.14], 0.08, 0.42, [0.62, 0.62, 0.6], 10, true); }
       at('steel', h.x, h.z).box(M4(w - 0.25, (h.y0 + h.y1) / 2, d + 0.07), 0.1, H, 0.1, S % 2 ? [0.32, 0.3, 0.27] : [0.12, 0.2, 0.16]);
       if (h.balcony) for (let y = h.y1 - 3; y > h.y0 + 2.2; y -= 3) { const z = h.balcony * (d + 0.55); at('plaster', h.x, h.z).box(M.makeRotationY(h.yaw).setPosition(...P(0, y, z)), h.w * 0.92, 0.16, 1.15, wall); at('paint', h.x, h.z).box(M.makeRotationY(h.yaw).setPosition(...P(0, y + 0.62, z + h.balcony * 0.53)), h.w * 0.92, 0.85, 0.07, h.seed % 2 ? wall : tin); }
@@ -47,6 +49,19 @@ export class TownView {
     for (const [k, b] of B) { const m = new THREE.Mesh(b.build(), mats[k.split('|')[0]]); const fine = ['shop', 'fabric', 'steel', 'wood', 'paint'].includes(k.split('|')[0]); m.castShadow = !fine; m.receiveShadow = true; m.matrixAutoUpdate = false; m.geometry.computeBoundingSphere(); if (fine) (this.fine ||= []).push(m); else (this.solid ||= []).push(m); this.group.add(m); }
     if (town.marks.statue) this.statue(town.marks.statue, mats.paint);
     this.lamps(town.lamps); this.birds(); this.movers = []; this.trains(mats.paint); this.cabins(mats.paint); if (town.river) this.ganga(town, mats.paint);
+  }
+
+  /** A building that is not a plain rectangle: walls along its real outline, a flat roof with a parapet, tanks and washing. */
+  outline(h, at, c) {
+    const p = h.poly, n = p.length / 2, wall = c.setHex(h.wall).toArray(), pts = Array.from({ length: n }, (_, i) => new THREE.Vector2(p[i * 2], p[i * 2 + 1])), H = h.y1 - h.y0, top = h.y1, g = at('house', h.x, h.z), r = at('concrete', h.x, h.z), f = at('plaster', h.x, h.z);
+    if (THREE.ShapeUtils.area(pts) > 0) pts.reverse();      // counter-clockwise seen from above
+    const M = new THREE.Matrix4(); for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n], dx = b.x - a.x, dz = b.y - a.y, L = Math.hypot(dx, dz); if (L < 0.05) continue; const nx = -dz / L, nz = dx / L, bays = Math.max(1, Math.round(L / 2.7)), o = ((h.seed * 7 + i * 61) % 256) * 64, v = -(H % 3);
+      g.quad([a.x, h.y0, a.y], [b.x, h.y0, b.y], [b.x, top, b.y], [a.x, top, a.y], [nx, 0, nz], 1, 1, wall); g.U.last(o, v, o + bays * 2.7, v, o + bays * 2.7, v + H, o, v + H);
+      f.box(M.makeRotationY(Math.atan2(-dz, dx)).setPosition((a.x + b.x) / 2, top + 0.35, (a.y + b.y) / 2), L + 0.16, 0.9, 0.16, wall); if (h.ledge && L > 3) for (let y = top - 0.62; y > h.y0 + 2.4; y -= 3) f.box(M.setPosition((a.x + b.x) / 2 + nx * 0.2, y, (a.y + b.y) / 2 + nz * 0.2), L, 0.1, 0.42, wall);
+    }
+    for (const [a, b, d] of THREE.ShapeUtils.triangulateShape(pts, [])) { const A = [pts[a].x, top - 0.05, pts[a].y], B = [pts[b].x, top - 0.05, pts[b].y], C = [pts[d].x, top - 0.05, pts[d].y], up = (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]); r.tri(...(up > 0 ? [A, B, C] : [A, C, B]), [0.52, 0.5, 0.46]); }
+    const k = THREE.ShapeUtils.triangulateShape(pts, []).sort((a, b) => 0)[0]; if (k && h.seed % 3) { const x = (pts[k[0]].x + pts[k[1]].x + pts[k[2]].x) / 3, z = (pts[k[0]].y + pts[k[1]].y + pts[k[2]].y) / 3; at('paint', h.x, h.z).tube([x, top + 0.3, z], [x, top + 1.7, z], 0.62, 0.55, h.seed % 2 ? [0.025, 0.026, 0.03] : [0.05, 0.12, 0.3], 10, true); }
   }
 
   /** Lord Hanuman at Jakhoo: standing, right hand raised in blessing, mace at the left shoulder. */
@@ -93,8 +108,8 @@ export class TownView {
       for (let k = 0; k < 7; k++) { const x = k === 6 ? 0 : k % 2 ? 0.72 : -0.72, z = k === 6 ? 1.7 : -1.3 + Math.floor(k / 2) * 1.05, life = k % 3 ? [0.8, 0.25, 0.02] : [0.75, 0.08, 0.04]; b.tube([x, 0.45, z], [x * 0.95, 1.02, z], 0.2, 0.17, life, 7, true); b.tube([x * 0.95, 1.08, z], [x * 0.95, 1.32, z], 0.13, 0.12, k % 2 ? [0.05, 0.16, 0.5] : [0.75, 0.6, 0.05], 8, true); b.tube([x, 0.95, z], [x * 1.75, 0.35, z - 0.35], 0.025, 0.025, [0.7, 0.62, 0.1], 4, false); }
       const g = new THREE.Mesh(b.build(), mat); g.castShadow = true; this.group.add(g); this.rafts.push({ g }); rafts.push({ g, s: (r + 0.35) / 9 * C.length, o: (r % 3 - 1) * 5, w: r * 1.7 });
     }
-    this.movers.push((dt) => { for (const r of rafts) { r.s += dt * 0.42; if (r.s > C.length - 3) r.s = 0; const k = Math.floor(r.s), f = r.s - k, a = C[k], b = C[Math.min(C.length - 1, k + 2)], n = C[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; r.g.position.set(a[0] + (n[0] - a[0]) * f - dz / l * r.o, 0.02 + Math.sin(this.t * 1.7 + r.w) * 0.09, a[1] + (n[1] - a[1]) * f + dx / l * r.o); r.g.rotation.set(Math.sin(this.t * 1.3 + r.w) * 0.07, Math.atan2(dx, dz) + Math.sin(this.t * 0.4 + r.w) * 0.25, Math.sin(this.t * 1.9 + r.w) * 0.06); } });
-    if (town.river.diyas.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(town.river.diyas.flatMap(([x, z]) => [x, 0.12, z]), 3)); const p = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uLit: LIT, uH: this.px, t: TIME }, vertexShader: 'uniform float uH, uLit, t; varying float vA; void main(){ vec3 q = position+vec3(sin(t*.21+position.z)*1.6,.03*sin(t*2.+position.x),cos(t*.17+position.x)*1.6); vec4 p = modelViewMatrix*vec4(q,1.); gl_Position = projectionMatrix*p; float s = uH*1.1/max(-p.z,1.); gl_PointSize = clamp(s,2.,40.)*step(.02,uLit); vA = uLit*(.75+.25*sin(t*9.+position.x*7.))*min(1.,s/2.+.3); }', fragmentShader: 'varying float vA; void main(){ float r = length(gl_PointCoord-.5)*2.; if (r > 1.) discard; gl_FragColor = vec4(vec3(1.,.52,.14)*(exp(-r*r*20.)*5.+exp(-r*3.)*.4*(1.-r))*vA,1.); }' })); p.frustumCulled = false; this.group.add(p); }
+    this.movers.push((dt) => { for (const r of rafts) { r.s += dt * 0.42; if (r.s > C.length - 3) r.s = 0; const k = Math.floor(r.s), f = r.s - k, a = C[k], b = C[Math.min(C.length - 1, k + 2)], n = C[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; r.g.position.set(a[0] + (n[0] - a[0]) * f - dz / l * r.o, town.waterAt(a[0], a[1]) + 0.02 + Math.sin(this.t * 1.7 + r.w) * 0.09, a[1] + (n[1] - a[1]) * f + dx / l * r.o); r.g.rotation.set(Math.sin(this.t * 1.3 + r.w) * 0.07, Math.atan2(dx, dz) + Math.sin(this.t * 0.4 + r.w) * 0.25, Math.sin(this.t * 1.9 + r.w) * 0.06); } });
+    if (town.river.diyas.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(town.river.diyas.flatMap(([x, z]) => [x, town.waterAt(x, z) + 0.12, z]), 3)); const p = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uLit: LIT, uH: this.px, t: TIME }, vertexShader: 'uniform float uH, uLit, t; varying float vA; void main(){ vec3 q = position+vec3(sin(t*.21+position.z)*1.6,.03*sin(t*2.+position.x),cos(t*.17+position.x)*1.6); vec4 p = modelViewMatrix*vec4(q,1.); gl_Position = projectionMatrix*p; float s = uH*1.1/max(-p.z,1.); gl_PointSize = clamp(s,2.,40.)*step(.02,uLit); vA = uLit*(.75+.25*sin(t*9.+position.x*7.))*min(1.,s/2.+.3); }', fragmentShader: 'varying float vA; void main(){ float r = length(gl_PointCoord-.5)*2.; if (r > 1.) discard; gl_FragColor = vec4(vec3(1.,.52,.14)*(exp(-r*r*20.)*5.+exp(-r*3.)*.4*(1.-r))*vA,1.); }' })); p.frustumCulled = false; this.group.add(p); }
     if (town.river.shiva) this.shiva(town.river.shiva, mat);
   }
   /** Seated in meditation, trident at his side. */

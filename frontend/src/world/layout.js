@@ -26,9 +26,9 @@ export const LOCATIONS = [
     spawn: { x: 1240, z: -1115, yaw: -1.05 }, gates: [],
   },
   {
-    id: 'raiwala', view: [[1180, 60, 420], [2050, 0, -520]], map: 'raiwala', name: 'Raiwala', kind: 'free',
-    blurb: 'Skim the Ganga between its sandbars, and race a train over the Song river.',
-    spawn: { x: 1395, z: 20, yaw: -0.85 }, gates: [],
+    id: 'raiwala', view: [[1180, 120, 900], [2000, 20, -500]], map: 'raiwala', name: 'Raiwala', kind: 'free',
+    blurb: 'The real town, house by house, with the Ganga, the Song and the railway.',
+    spawn: { x: 1645, z: 539, yaw: -0.5 }, gates: [],
   },
   {
     id: 'meadow', view: [[-26, 14, 62], [14, 6, -40]], map: 'valley', name: 'Meadow circuit', kind: 'race', laps: 3,

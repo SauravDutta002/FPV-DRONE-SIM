@@ -1,17 +1,19 @@
 """Builds public/maps/<town>.{bin,json} from open geodata.
 
-  python -m venv env && env/Scripts/pip install numpy scipy pillow rasterio
+  python -m venv env && env/Scripts/pip install numpy scipy pillow rasterio pyogrio
   env/Scripts/python tools/bake-town.py [cache folder] [mussoorie] [shimla] [rishikesh] [raiwala]
 
 Elevation: Terrain Tiles on AWS. Roads, rail, buildings: OpenStreetMap contributors (ODbL).
 Mussoorie buildings: Microsoft Global ML Building Footprints (ODbL). Land cover: ESA WorldCover 2021 (CC BY 4.0).
+Raiwala buildings: Google Open Buildings v3 merged with Microsoft and OSM by VIDA (ODbL). Its river, ground colour and
+roofs: Copernicus Sentinel-2, 21 December 2026.
 """
 import csv, gzip, io, json, math, os, sys, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np, rasterio
 from PIL import Image
 from rasterio.windows import from_bounds
-from scipy.ndimage import binary_closing, binary_dilation, distance_transform_edt, gaussian_filter, gaussian_filter1d, label, map_coordinates
+from scipy.ndimage import binary_closing, binary_dilation, binary_erosion, distance_transform_edt, gaussian_filter, gaussian_filter1d, label, map_coordinates
 from scipy.spatial import cKDTree
 
 CELLS, HALF = 700, 2600.0
@@ -22,7 +24,8 @@ TOWNS = {
     'mussoorie': dict(lat=30.4560, lon=78.0780, buildings='ms', flat=[[-345, -418, 20, 22], [1707, -834, 16, 22], [-1305, -400, 9, 12]]),
     # river: the waterway that runs through. Heights are measured from its surface, with its gentle fall taken out
     'rishikesh': dict(lat=30.11479, lon=78.31404, buildings='osm', flat=[[1240, -1115, 14, 14]], river='Ganges'),
-    'raiwala': dict(lat=30.03112, lon=78.23434, buildings='osm', flat=[[1395, 20, 14, 14]], river='Ganges'),
+    # photo: Sentinel-2 scenes that show the place as it is now. half: half the width of the map in metres
+    'raiwala': dict(lat=30.02841, lon=78.22811, half=3200.0, buildings='open', flat=[[1645, 539, 13, 14]], photo=['44/R/KU/2026/12/S2A_44RKU_20261221_2_L2A', '43/R/GP/2026/12/S2A_43RGP_20261221_0_L2A']),
     'shimla': dict(lat=31.1035, lon=77.1605, buildings='osm', flat=[[1392, -128, 26, 24], [1440, -112, 24, 24], [1476, -92, 20, 18], [-1814, -29, 48, 30], [2200, 292, 24, 24]]),
 }
 ROADS = {'trunk': 8, 'primary': 7.5, 'secondary': 7, 'tertiary': 6, 'unclassified': 5, 'residential': 4.5, 'living_street': 5.5, 'service': 4, 'pedestrian': 6, 'track': 3, 'footway': 2, 'path': 1.6, 'steps': 2}
@@ -86,6 +89,34 @@ def footprints(t, name):
         return json.dumps(out).encode()
     return json.load(open(cached(f'ms_{name}.json', make)))
 
+def outlines(t, name):
+    """Building outlines from Google, Microsoft and OSM, in map metres."""
+    def make():
+        import pyogrio, struct
+        la1, lo0 = to_ll(t, -HALF - 100, -HALF - 100); la0, lo1 = to_ll(t, HALF + 100, HALF + 100); out = []
+        meta, _, geo, f = pyogrio.raw.read('/vsicurl/https://data.source.coop/vida/google-microsoft-osm-open-buildings/flatgeobuf/by_country/country_iso=IND/IND.fgb', bbox=(lo0, la0, lo1, la1)); F = dict(zip(meta['fields'], f))
+        for g in geo:
+            o = 5 + (9 if struct.unpack('<I', g[1:5])[0] == 6 else 0) + 4; c = struct.unpack('<I', g[o:o + 4])[0]; out.append(np.frombuffer(g, '<f8', c * 2, o + 4).reshape(-1, 2).round(7).tolist())
+        return json.dumps([out, [str(v) for v in F['bf_source']], [None if v is None or v != v else float(v) for v in F['confidence']]]).encode()
+    P, src, conf = json.load(open(cached(f'open_{name}.json', make))); return [(np.column_stack(to_xz(t, [q[1] for q in p], [q[0] for q in p])), 1 if c is None else c) for p, c in zip(P, conf)]
+
+def photo(t, name, res=1280):
+    """Sentinel-2 bands over the map, res x res, rows running south. Reflectance 0..1."""
+    f = os.path.join(CACHE, f's2_{name}.npz')
+    if not os.path.exists(f):
+        from rasterio.transform import from_bounds as fit
+        from rasterio.warp import Resampling, reproject
+        la1, lo0 = to_ll(t, -HALF, -HALF); la0, lo1 = to_ll(t, HALF, HALF); D = {}
+        for b in ('B02', 'B03', 'B04', 'B08', 'B11'):
+            o = np.zeros((res, res), np.float32)
+            for scene in t['photo']:
+                p = np.zeros_like(o)
+                with rasterio.open(f'/vsicurl/https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/{scene}/{b}.tif') as r: reproject(rasterio.band(r, 1), p, dst_transform=fit(lo0, la0, lo1, la1, res, res), dst_crs='EPSG:4326', resampling=Resampling.cubic)
+                o = np.where(o > 1, o, p)
+            D[b] = o
+        np.savez_compressed(f, **D)
+    return {k: v.clip(1) / 10000 for k, v in np.load(f).items()}
+
 def box(P):
     """Smallest rectangle around a footprint, shrunk to the footprint's own area: x, z, w, d, yaw, area."""
     P = np.asarray(P, float); P = P[:-1] if np.allclose(P[0], P[-1]) else P; best = None
@@ -99,6 +130,14 @@ def box(P):
     k = math.sqrt(max(.45, area / A)); w *= k; d *= k
     if d > w: w, d, a = d, w, a + math.pi / 2
     return cx, cz, w, d, -a % math.pi, area      # three.js yaw turns the other way
+
+def box_full(P):
+    """Like box(), at its true size."""
+    best = None
+    for a in np.arctan2(*(np.roll(P, -1, 0) - P).T[::-1]):
+        c, s = math.cos(a), math.sin(a); u, v = P[:, 0] * c + P[:, 1] * s, -P[:, 0] * s + P[:, 1] * c; w, d = np.ptp(u), np.ptp(v)
+        if best is None or w * d < best[0]: mu, mv = (u.max() + u.min()) / 2, (v.max() + v.min()) / 2; best = (w * d, mu * c - mv * s, mu * s + mv * c, w, d, a)
+    _, x, z, w, d, a = best; w, d, a = (d, w, a + math.pi / 2) if d > w else (w, d, a); return x, z, w, d, -a % math.pi
 
 def simplify(P, tol=.8):
     if len(P) < 3: return P
@@ -123,11 +162,45 @@ def river(t, H, E, line, cover):
     print('  river', int(wet.sum() * STEP * STEP / 1e4), 'ha, falls', round(float(np.ptp(plane[wet])), 1), 'm across the map, leftover', round(float(res[wet].std()), 1), 'm')
     return h, wet, out, k, flow
 
+def today(t, name, H, homes, cover):
+    """Water, gravel and ground colour as the satellite saw them. Every channel gets its own surface level."""
+    D = photo(t, name); res = D['B03'].shape[0]; m = 2 * HALF / res; b, g, r, n, sw = (D[k] for k in ('B02', 'B03', 'B04', 'B08', 'B11')); ndvi = (n - r) / (n + r); ndwi = (g - n) / (g + n); lum = (b + g + r) / 3
+    from PIL import ImageDraw
+    im = Image.new('L', (res, res)); d = ImageDraw.Draw(im)
+    for P, _ in homes: d.polygon([((x + HALF) / m, (z + HALF) / m) for x, z in P], fill=1, outline=1)
+    built = np.asarray(im).astype(bool); town = binary_dilation(built, iterations=3)
+    # Gravel joins up into one great bed; water lies inside it, or runs straight and blue in the canal
+    bare = (ndvi < .24) & (lum > .07) & ~town; lab, k = label(bare); size = np.bincount(lab.ravel()); size[0] = 0; bed = np.isin(lab, np.flatnonzero(size * m * m > 60000)); wide = binary_dilation(bed, iterations=5)
+    wet = ~town & (((ndwi > .0) & (sw < .13) & (wide | (ndwi > .12))) | (wide & (ndwi > -.11) & (sw < .115) & (n < .125))); lab, k = label(wet, np.ones((3, 3))); size = np.bincount(lab.ravel()); size[0] = 0; wet = np.isin(lab, np.flatnonzero(size * m * m > 5000)); wet = binary_closing(wet, np.ones((3, 3)), iterations=2)
+    px = (np.arange(N) + .0) / CELLS * (res - 1); jj, ii = np.meshgrid(px, px, indexing='ij'); at = lambda a, o=1: map_coordinates(a.astype(np.float32), [jj, ii], order=o)
+    W = at(gaussian_filter(wet.astype(np.float32), .8)) > .36; G = (at(gaussian_filter(bed.astype(np.float32), 1)) > .4) & ~W
+    out, idx = distance_transform_edt(~W, return_indices=True); out *= STEP; deep = distance_transform_edt(W) * STEP; H = np.where(gaussian_filter((W | G).astype(float), 3) > .45, gaussian_filter(H, 4), H)
+    w = W.astype(float); L = gaussian_filter(np.where(W, H, 0), 16) / np.maximum(gaussian_filter(w, 16), 1e-3); L = np.where(W, L, L[idx[0], idx[1]]); L = gaussian_filter(L, 3) - .8
+    level = np.where(out < 45, L, np.minimum(L, H - 6)); h = np.where(W, L - np.minimum(3.4, .5 + deep * .075), np.maximum(H, L + np.minimum(.25 + out * .03, 1.6) * (out < 400) - 99 * (out >= 400))); bank = np.clip(1 - out / 30, 0, 1); h = np.where(W, h, h * (1 - bank * .75) + np.minimum(h, L + .25 + out * .07) * bank * .75)
+    # Which way it runs: along the channel, toward lower water
+    c = 176; u = (np.arange(c) + .5) / c * CELLS; flow = np.zeros((c, c, 3), np.uint8); P = np.argwhere(W); T = cKDTree(P); slow = gaussian_filter(L, 6)
+    for a in range(c):
+        for e in range(c):
+            q = [u[a], u[e]]; dist, i0 = T.query(q); near = T.query_ball_point(P[i0], 9) if dist < 30 else []; v = np.array([.94, -.34])
+            if len(near) > 4: Q = P[near] - P[near].mean(0); _, V = np.linalg.eigh(Q.T @ Q); v = V[:, 1]; p0, p1 = np.clip(np.round(P[i0] + v * 14).astype(int), 0, N - 1), np.clip(np.round(P[i0] - v * 14).astype(int), 0, N - 1); v = v if slow[tuple(p0)] < slow[tuple(p1)] else -v
+            flow[a, e] = [round((v[1] * .5 + .5) * 255), round((v[0] * .5 + .5) * 255), round(np.clip(1.15 - deep[tuple(P[i0])] / 42, .2, .95) * 255)]
+    cov = cover.copy(); green = at(ndvi); cov[(cov == 80) | (cov == 60)] = 30; cov[(cov == 10) & (green < .33)] = 30; cov[(cov == 40) | (cov == 30) & (green > .42)] = 40; cov[G] = 61; cov[W] = 80; cov[(out < STEP * 1.6) & ~W & (cov != 50)] = 61
+    # Ground colour, with roofs replaced by the ground around them, so houses do not leave a smear on the floor
+    keep = (~binary_dilation(built, iterations=2)).astype(np.float32); col = np.stack([r, g, b], -1); s1 = np.maximum(gaussian_filter(keep, 6), 1e-3); col = np.stack([np.where(keep > 0, col[..., i], gaussian_filter(col[..., i] * keep, 6) / s1) for i in range(3)], -1)
+    Image.fromarray((np.sqrt((col / .5).clip(0, 1)) * 255).round().astype(np.uint8)).save(f'public/maps/{name}-photo.webp', quality=88, method=6)
+    roof = [];
+    for P2, _ in homes: x, z = P2[:-1].mean(0); i, j = int(np.clip((x + HALF) / m, 0, res - 1)), int(np.clip((z + HALF) / m, 0, res - 1)); R, Gr, Bl = r[j, i], g[j, i], b[j, i]; roof.append(1 if Bl > R * 1.22 and Bl > .13 else 2 if R > Bl * 1.45 and R > Gr * 1.22 and R > .10 else 0)
+    print('  water', round(W.sum() * STEP * STEP / 1e4), 'ha, gravel', round(G.sum() * STEP * STEP / 1e4), 'ha, blue roofs', roof.count(1), 'red', roof.count(2)); return h, W, out, level, flow, cov, roof
+
 def bake(name):
+    global HALF, STEP
+    t = TOWNS[name]; HALF = t.get('half', 2600.0); STEP = 2 * HALF / CELLS; homes = [(P, c) for P, c in outlines(t, name) if np.abs(P).max() < HALF - 30] if t['buildings'] == 'open' else None; level = None
     t = TOWNS[name]; g = np.arange(N) * STEP - HALF; X, Z = np.meshgrid(g, g)
     H = gaussian_filter(elevation(t, X, Z, 14, 3), .6); E = overpass(t, name); cover = landcover(t, HALF, N, 'cover_' + name).copy(); k = None; wet = np.zeros((N, N), bool)
     line = lambda e: np.column_stack(to_xz(t, [p['lat'] for p in e['geometry']], [p['lon'] for p in e['geometry']])); at = lambda x, z: map_coordinates(H, [(np.asarray(z) + HALF) / STEP, (np.asarray(x) + HALF) / STEP], order=1, mode='nearest')
-    if t.get('river'):
+    if t.get('photo'):
+        H, wet, bank, level, flow, cover, roofs = today(t, name, H, homes, cover); base = float(np.floor(min(H.min(), level.min()))); H -= base; level -= base; k = np.zeros(3); k[2] = base
+    elif t.get('river'):
         H, wet, bank, k, flow = river(t, H, E, line, cover); base = float(k[2])
         # The other rivers here are broad beds of stones, nearly dry outside the monsoon
         dry = [line(e) for e in E if e['type'] == 'way' and e.get('tags', {}).get('waterway') == 'river' and 'Gang' not in e['tags'].get('name:en', e['tags'].get('name', ''))]
@@ -153,20 +226,29 @@ def bake(name):
     for x, z, r, f in t['flat']:
         D = np.hypot(X - x, Z - z); m = np.clip((D - r) / f, 0, 1); m = m * m * (3 - 2 * m); H = at([x], [z])[0] * (1 - m) + H * m
     if k is not None:
-        H = np.where(wet, bed, np.maximum(H, .3)); cover[wet] = 80; cover[(cover == 80) & ~wet] = 60
-        cover[~wet & (((cover == 60) & (bank < 420)) | (bank < 13) & (cover != 50))] = 61        # sand and boulders beside the river
+        if level is None: H = np.where(wet, bed, np.maximum(H, .3)); cover[(cover == 80) & ~wet] = 60
+        else: H = np.where(wet, bed, np.maximum(H, np.where(bank < 45, level + .25, -1e3)))
+        cover[wet] = 80
+        if level is None: cover[~wet & (((cover == 60) & (bank < 420)) | (bank < 13) & (cover != 50))] = 61        # sand and boulders beside the river
         open(f'public/maps/{name}-flow.bin', 'wb').write(flow.tobytes())
+        if level is not None: open(f'public/maps/{name}-level.bin', 'wb').write(((level + 20) / .02).clip(0, 65535).round().astype('<u2').tobytes())
     h0 = float(min(0, H.min())); span = float(H.max()) - h0 + 1; hs = span / 65535
     with open(f'public/maps/{name}.bin', 'wb') as f: f.write(((H - h0) / hs).round().astype('<u2').tobytes()); f.write(cover.tobytes())
 
-    src = [line(e) for e in ways if 'building' in e.get('tags', {})] if t['buildings'] == 'osm' else [np.column_stack(to_xz(t, [p[1] for p in c], [p[0] for p in c])) for c in footprints(t, name)]
+    src = [P for P, _ in homes] if homes else [line(e) for e in ways if 'building' in e.get('tags', {})] if t['buildings'] == 'osm' else [np.column_stack(to_xz(t, [p[1] for p in c], [p[0] for p in c])) for c in footprints(t, name)]
     if t['buildings'] == 'osm':      # fill streets nobody has mapped yet from the satellite footprints
         have = np.array([P.mean(0) for P in src]); extra = [np.column_stack(to_xz(t, [p[1] for p in c], [p[0] for p in c])) for c in footprints(t, name)]
         src += [P for P in extra if np.hypot(*(have - P.mean(0)).T).min() > 16]
+    exact = []
+    if homes:
+        for (P, c), rf in zip(homes, roofs):
+            b = box(P); q = P[:-1] if np.allclose(P[0], P[-1]) else P; x, z = q.T; area = abs(np.dot(x, np.roll(z, 1)) - np.dot(z, np.roll(x, 1))) / 2
+            if b is None or area < 13 or (c < .68 and area < 30) or wet[int(round((b[1] + HALF) / STEP)), int(round((b[0] + HALF) / STEP))]: continue
+            full = box_full(q); shape = area / (full[2] * full[3]); exact.append([round(full[0], 1), round(full[1], 1), round(full[2], 1), round(full[3], 1), round(full[4], 3), rf] + ([] if len(q) == 4 or shape > .94 else [round(float(v), 1) for v in q.ravel()]))
     B = [b for b in map(box, src) if b and b[5] > 22 and b[3] > 3 and max(abs(b[0]), abs(b[1])) < HALF - 40 and not wet[int(round((b[1] + HALF) / STEP)), int(round((b[0] + HALF) / STEP))]]
     clip = lambda P: bool((np.abs(P) < HALF).all(1).any()); flat = lambda P: [round(float(v), 1) for v in simplify(P).ravel()]
     # Horizon: square rings from the map edge out to 130 km, dropped by the curve of the Earth
-    s = 2590 * (FAR / 2590) ** (np.arange(RINGS) / (RINGS - 1)); u = np.arange(SIDE) / SIDE * 2 - 1
+    s0 = HALF - 10; s = s0 * (FAR / s0) ** (np.arange(RINGS) / (RINGS - 1)); u = np.arange(SIDE) / SIDE * 2 - 1
     ring = np.vstack([np.column_stack([u, -np.ones(SIDE)]), np.column_stack([np.ones(SIDE), u]), np.column_stack([-u, np.ones(SIDE)]), np.column_stack([-np.ones(SIDE), -u])])
     x, z = np.outer(s, ring[:, 0]), np.outer(s, ring[:, 1]); y = np.zeros_like(x)
     for zoom, a, b in ((14, 0, 4000), (11, 4000, 30000), (9, 30000, 1e9)):
@@ -174,6 +256,8 @@ def bake(name):
     if k is not None: y -= np.clip(x, -HALF, HALF) * k[0] + np.clip(z, -HALF, HALF) * k[1]
     y[0] = at(x[0], z[0]) + base - 4
     C = landcover(t, FAR, 5200, 'far_' + name); px = lambda v: np.clip((v / FAR + 1) / 2 * 5200, 0, 5199); soft = lambda c: map_coordinates(gaussian_filter((C == c).astype(np.float32), 1.2), [px(z), px(x)], order=1)
+    if t.get('photo'):  # the land cover counts the whole gravel bed as water: keep the middle
+        W = C == 80; C = np.where(W & ~binary_erosion(W), 30, C)
     with open(f'public/maps/{name}-far.bin', 'wb') as f:
         f.write(s.astype('<f4').tobytes()); f.write(ring.astype('<f4').tobytes()); f.write(y.clip(0).round().astype('<u2').tobytes())
         for v in (soft(10), soft(50), np.where(y > 1300, soft(70), soft(80) if k is not None else 0)): f.write((v * 255).clip(0, 255).astype(np.uint8).tobytes())
@@ -183,8 +267,8 @@ def bake(name):
         if n: p = line(e).mean(0) if 'geometry' in e else to_xz(t, e['lat'], e['lon']) if 'lat' in e else None; names[n] = None if p is None else [round(float(v)) for v in p]
     json.dump(names, open(os.path.join(CACHE, name + '_names.json'), 'w'), indent=0)
     ropes = [flat(line(e)) for e in ways if 'aerialway' in e.get('tags', {})]
-    json.dump(dict(base=base, hs=hs, **(dict(h0=h0, bridges=[[n, kind, w] + flat(P) for n, kind, w, P in spans if clip(P)]) if k is not None else {}), lat=t['lat'], lon=t['lon'], buildings=[[round(v, 1) for v in b[:4]] + [round(b[4], 3)] for b in B],
+    json.dump(dict(base=base, hs=hs, **(dict(h0=h0, bridges=[[n, kind, w] + flat(P) for n, kind, w, P in spans if clip(P)]) if k is not None else {}), lat=t['lat'], lon=t['lon'], buildings=[[round(v, 1) for v in b[:4]] + [round(b[4], 3)] for b in (B if not exact else B[::6])], **(dict(homes=exact) if exact else {}),
         roads=[[w] + flat(P) for w, P, tn in roads if clip(P) and not tn], rail=[[1 if tn else 2 if ov else 0] + flat(P) for _, P, tn, ov in rail if clip(P)], ropes=ropes), open(f'public/maps/{name}.json', 'w'), separators=(',', ':'))
-    print(name, 'base', base, 'relief', round(span), 'buildings', len(B), 'roads', len(roads), 'rail', len(rail), 'ropes', ropes, 'far max', round(y.max()), 'tree', round(float((cover == 10).mean()), 2))
+    print(name, 'base', base, 'relief', round(span), 'buildings', len(exact) or len(B), 'odd shapes', sum(len(e) > 6 for e in exact), 'roads', len(roads), 'rail', len(rail), 'ropes', ropes, 'far max', round(y.max()), 'tree', round(float((cover == 10).mean()), 2))
 
 for n in ([a for a in sys.argv[2:]] or TOWNS): bake(n)

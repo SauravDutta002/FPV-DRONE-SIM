@@ -88,17 +88,19 @@ export class Ground {
     this.heightTex.magFilter = this.heightTex.minFilter = THREE.LinearFilter; this.heightTex.needsUpdate = true;
 
     const river = MAP.river; if (river) { const s = new Uint8Array(n * n); for (let i = 0; i < s.length; i++) s[i] = terrain.cover[i] === 61 ? 255 : terrain.cover[i] === 80 ? 200 : 0; this.sand = new THREE.DataTexture(s, n, n, THREE.RedFormat); this.sand.magFilter = this.sand.minFilter = THREE.LinearFilter; this.sand.unpackAlignment = 1; this.sand.needsUpdate = true; }
+    // Heights above the local water, where channels lie at different levels
+    const lv = terrain.L ? (this.level = HEIGHTS.float ? new THREE.DataTexture(terrain.L, n, n, THREE.RedFormat, THREE.FloatType) : new THREE.DataTexture(Uint16Array.from(terrain.L, (v) => THREE.DataUtils.toHalfFloat(v)), n, n, THREE.RedFormat, THREE.HalfFloatType)) : null; if (lv) { lv.magFilter = lv.minFilter = THREE.LinearFilter; lv.needsUpdate = true; } const photo = (this.photo = town?.photo || null), GRID = `(p+${(HALF + STEP / 2).toFixed(1)})/${(SIZE + STEP).toFixed(1)}`;
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
     mat.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { nz: { value: noise }, mk: { value: mask }, dA: { value: scans.diff }, nA: { value: scans.nor }, sd: { value: this.sand || null } });
+      Object.assign(s.uniforms, { nz: { value: noise }, mk: { value: mask }, dA: { value: scans.diff }, nA: { value: scans.nor }, sd: { value: this.sand || null }, lvl: { value: lv }, ph: { value: photo } });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position; vWN = normal;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vW; varying vec3 vWN; uniform sampler2D nz, mk; ${river ? 'uniform sampler2D sd;' : ''} ${SCAN} ${MEADOW} float gRock, gWet, gSnow, gPave; vec3 gS;
+        varying vec3 vW; varying vec3 vWN; uniform sampler2D nz, mk; ${river ? 'uniform sampler2D sd;' : ''} ${lv ? 'uniform sampler2D lvl;' : ''} ${photo ? 'uniform sampler2D ph;' : ''} ${SCAN} ${MEADOW} float gRock, gWet, gSnow, gPave; vec3 gS;
         // One scan at two tile sizes: detail near, structure far, and neither repeats where they overlap
         vec3 duo(int l, vec2 p, vec4 g, float s, float far){ vec3 b = scan(l,p.yx*s*.147+.31,g.yxwz*s*.147); return far > .98 ? b : mix(scan(l,p*s,g*s)*mix(vec3(1.),b,.5), b, far); }`)
         .replace('#include <map_fragment>', `
-          vec2 p = vW.xz; vec3 N0 = normalize(vWN); vec4 m = texture2D(mk, p/${SIZE.toFixed(1)}+.5); ${town ? 'float wood = m.r; m.r = 0.;' : ''}
+          vec2 p = vW.xz; float yy = ${lv ? `vW.y-texture2D(lvl,${GRID}).r` : 'vW.y'}; vec3 N0 = normalize(vWN); vec4 m = texture2D(mk, p/${SIZE.toFixed(1)}+.5); ${town ? 'float wood = m.r; m.r = 0.;' : ''}
           float dist = length(vViewPosition), nearF = 1.-smoothstep(30.,160.,dist), far = smoothstep(25.,170.,dist);
           vec4 gp = grad(p), n1 = texture2D(nz, p*.011), n2 = texture2D(nz, p*.11);
           float st = N0.y + (n1.r-.5)*.20 + (n2.g-.5)*.13, green = ${town ? 'smoothstep(.50,.66,st+.16*wood)' : 'smoothstep(.735,.835,st)'};
@@ -123,8 +125,10 @@ export class Ground {
           if (sh > .01) { vec3 b = duo(4,p,gp,.21,far)*vec3(.21,.19,.16); c = mix(c,b,sh); vec2 q = relief(4,p*.21,gp*.21); gS = mix(gS, vec3(q.x,0.,q.y)*nearF, sh); }
           ${river ? `{ // White sand, shingle and boulder beds beside the river
             float sf = smoothstep(.32,.62,texture2D(sd,(p+${(HALF + STEP / 2).toFixed(1)})/${(SIZE + STEP).toFixed(1)}).r+(n2.r-.5)*.35);
-            if (sf > .01) { float lowB = 1.-smoothstep(.8,3.2,vW.y+(n1.r-.5)*3.), peb = smoothstep(.56,.70,n1.g*.45+n2.r*.25+texture2D(nz,p*.0047).r*.35+lowB*.10); vec3 sa = vec3(.45,.415,.345)*(.86+.26*n2.g)*(.94+.12*n1.r), st4 = mix(vec3(1.),duo(4,p,gp,.17,far),.75)*vec3(.315,.30,.275); vec3 b = mix(sa, st4, peb); c = mix(c, b, sf); vec2 q = relief(4,p*.17,gp*.17)*peb + relief(5,p*.09,gp*.09)*.35*(1.-peb); gS = mix(gS, vec3(q.x,0.,q.y)*nearF, sf); } }` : ''}
-          gWet = 1.-smoothstep(-.1,.5,vW.y+(n2.r-.5)*.3); c *= 1.-.5*gWet; c = mix(c, vec3(.02,.045,.04), smoothstep(-.5,-9.,vW.y));
+            if (sf > .01) { float lowB = 1.-smoothstep(.8,3.2,yy+(n1.r-.5)*3.), peb = smoothstep(.56,.70,n1.g*.45+n2.r*.25+texture2D(nz,p*.0047).r*.35+lowB*.10); vec3 sa = vec3(.45,.415,.345)*(.86+.26*n2.g)*(.94+.12*n1.r), st4 = mix(vec3(1.),duo(4,p,gp,.17,far),.75)*vec3(.315,.30,.275); vec3 b = mix(sa, st4, peb); c = mix(c, b, sf); vec2 q = relief(4,p*.17,gp*.17)*peb + relief(5,p*.09,gp*.09)*.35*(1.-peb); gS = mix(gS, vec3(q.x,0.,q.y)*nearF, sf); } }` : ''}
+          ${photo ? `{ // The real colour of the ground here, from the satellite picture, over the close-up detail
+            vec3 sat = texture2D(ph, p/${SIZE.toFixed(1)}+.5).rgb; sat = sat*sat*.62; sat = max(mix(vec3(dot(sat,vec3(.3,.6,.1))), sat, 1.7), 0.); float det = .55+.45*clamp(dot(c,vec3(.333))/.105,.35,1.9); c = mix(c, sat*det*vec3(1.03,1.,.94), .86-.22*nearF); }` : ''}
+          gWet = 1.-smoothstep(-.1,.5,yy+(n2.r-.5)*.3); c *= 1.-.5*gWet; c = mix(c, vec3(.02,.045,.04), smoothstep(-.5,-9.,yy));
           gPave = ${town ? 'smoothstep(.42,.58,m.b+(n2.r-.5)*.08)' : 'smoothstep(.3,.62,m.b+(n1.g-.5)*.6+(n2.r-.5)*.6)'};
           if (gPave > .01) {
             float cr = smoothstep(.90,.985,texture2D(nz,p*.052).b)*(1.-smoothstep(50.,220.,dist)); vec3 b = duo(6,p,gp,.19,far)*mix(vec3(.17,.166,.155),vec3(.25,.243,.225),n1.g); ${town ? 'b = mix(b*vec3(.60,.57,.52), duo(6,p,gp,.33,far)*vec3(.092,.09,.088), smoothstep(.72,.95,m.b)); cr *= .3;' : 'b = mix(b, duo(4,p,gp,.33,far)*vec3(.15,.138,.115), smoothstep(.55,.72,n2.r*.6+n1.r*.45));'}
@@ -176,7 +180,7 @@ export class Ground {
         // The current: two copies of the ripples slide downstream and take turns, so neither ever stretches
         void current(vec2 p){ cur = texture2D(fl, p/${SIZE.toFixed(1)}+.5); vec2 d = normalize(cur.rg*2.-1.+1e-4)*(5.+22.*cur.b); float a = fract(uT*.11), b = fract(a+.5); dA = p-d*a; dB = p-d*b+vec2(37.,11.); mixAB = abs(1.-2.*a); }` : ''}`)
         .replace('#include <map_fragment>', `
-          float dep = -texture2D(ht, (vW.xz+${HALF.toFixed(1)}+${(STEP / 2).toFixed(1)})/${(SIZE + STEP).toFixed(1)}).r;
+          float dep = vW.y-texture2D(ht, (vW.xz+${HALF.toFixed(1)}+${(STEP / 2).toFixed(1)})/${(SIZE + STEP).toFixed(1)}).r;
           float nr = texture2D(nz, vW.xz*.12+uT*.012).g;
           ${river ? 'current(vW.xz); vec3 wc = mix(vec3(.285,.345,.265), vec3(.092,.188,.152), smoothstep(.1,3.8,dep)); wc *= .92+.16*texture2D(nz, vW.xz*.0031).r;' : 'vec3 wc = mix(vec3(.055,.125,.115), vec3(.008,.032,.040), smoothstep(.3,9.,dep));'}
           float foam = smoothstep(.5,.0,dep+.35*sin(uT*.7+vW.x*.12+nr*6.)*.4)*smoothstep(.42,.62,nr);
@@ -190,7 +194,7 @@ export class Ground {
           if (hitT > 0.) {
             for (int i=0;i<4;i++) { float md = .5*(prev+hitT); vec3 q = vW+R*md; if (HT(q.xz) > q.y) hitT = md; else prev = md; }
             vec3 q = vW+R*hitT; vec3 n = normalize(vec3(HT(q.xz-vec2(5.,0.))-HT(q.xz+vec2(5.,0.)), 10., HT(q.xz-vec2(0.,5.))-HT(q.xz+vec2(0.,5.))));
-            vec3 al = mix(vec3(.17,.16,.15), vec3(.075,.08,.032), smoothstep(.72,.84,n.y)); ${river ? 'al = mix(vec3(.045,.062,.028), vec3(.20,.19,.165), smoothstep(6.,2.,q.y));' : 'al = mix(al, vec3(.74,.78,.85), smoothstep(160.,235.,q.y)*smoothstep(.55,.72,n.y));'}
+            vec3 al = mix(vec3(.17,.16,.15), vec3(.075,.08,.032), smoothstep(.72,.84,n.y)); ${river ? 'al = mix(vec3(.045,.062,.028), vec3(.20,.19,.165), smoothstep(6.,2.,q.y-vW.y));' : 'al = mix(al, vec3(.74,.78,.85), smoothstep(160.,235.,q.y)*smoothstep(.55,.72,n.y));'}
             vec3 L = al*(aSunCol*.318*max(dot(n,aSunDir),0.)*sunAt(q) + aFog*.55); L = airlight(L, (viewMatrix*vec4(q-cameraPosition,0.)).xyz);
             outgoingLight = mix(outgoingLight, L, F*.92*smoothstep(-.05,.6,dep));
           }
@@ -200,7 +204,12 @@ export class Ground {
           vec2 sp = ${river ? 'mix(slope(dA), slope(dB), mixAB)*(.75+.9*cur.b)' : 'slope(vW.xz)'}*mix(1.,.3,smoothstep(40.,500.,length(vViewPosition)));
           normal = normalize((viewMatrix*vec4(normalize(vec3(-sp.x,1.,-sp.y)),0.)).xyz);`);
     };
-    const wg = new THREE.PlaneGeometry(SIZE, SIZE, 8, 8); wg.rotateX(-Math.PI / 2);
+    const cut = lv ? 350 : 8, wg = new THREE.PlaneGeometry(SIZE, SIZE, cut, cut); wg.rotateX(-Math.PI / 2);
+    if (lv) {
+      // The surface follows every channel down its slope; squares with no water near them are left out
+      const a = wg.attributes.position, I = wg.index.array, keep = []; for (let i = 0; i < a.count; i++) a.setY(i, terrain.waterAt(a.getX(i), a.getZ(i))); const wet = (i) => { const x = a.getX(i), z = a.getZ(i); return terrain.depth(x, z) > -0.6 || terrain.depth(x + 7, z) > 0 || terrain.depth(x - 7, z) > 0 || terrain.depth(x, z + 7) > 0 || terrain.depth(x, z - 7) > 0; };
+      for (let i = 0; i < I.length; i += 3) if (wet(I[i]) || wet(I[i + 1]) || wet(I[i + 2])) keep.push(I[i], I[i + 1], I[i + 2]); wg.setIndex(keep); wg.computeVertexNormals();
+    }
     this.water = new THREE.Mesh(wg, wm); this.water.position.y = WATER; this.water.receiveShadow = true;
     this.group.add(this.water);
   }
@@ -229,8 +238,8 @@ export class Grass {
     const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, map: scans.tuft, alphaTest: 0.36 });
     this.u = { cam: { value: new THREE.Vector3() }, R: { value: radius } };
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { nz: { value: noise }, mk: { value: ground.mask }, ht: { value: ground.heightTex }, uT: TIME, uCam: this.u.cam, uR: this.u.R });
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 off; uniform sampler2D nz, mk, ht; uniform float uT, uR; uniform vec3 uCam; varying vec3 vG; ${MEADOW}`)
+      Object.assign(s.uniforms, { nz: { value: noise }, mk: { value: ground.mask }, ht: { value: ground.heightTex }, ph: { value: ground.photo || null }, uT: TIME, uCam: this.u.cam, uR: this.u.R });
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 off; uniform sampler2D nz, mk, ht${ground.photo ? ', ph' : ''}; uniform float uT, uR; uniform vec3 uCam; varying vec3 vG; ${MEADOW}`)
         .replace('#include <uv_vertex>', 'vMapUv = vec2((uv.x*.96+.02+floor(off.z*3.999))*.25, uv.y);')
         .replace('#include <begin_vertex>', `
           vec2 q = off.xy*2.*uR; q = uCam.xz + mod(q-uCam.xz, 2.*uR) - uR; float bend = uv.y;
@@ -240,7 +249,8 @@ export class Grass {
           float cs = cos(off.w), sn = sin(off.w); vec3 v = position; v.xz = mat2(cs,sn,-sn,cs)*v.xz*wide;
           float gust = texture2D(nz, q*.012 - uT*vec2(.05,.03)).r; v.xz += vec2(.9,.5)*bend*tall*((gust-.42)*1.1 + .06*sin(uT*4.+off.w*3.));
           vec3 transformed = vec3(q.x+v.x, hy+v.y*tall*1.25-.015, q.y+v.z);
-          vG = meadow(q, nz, ${ground.town ? '0., 70.' : 'mm.r, hy'})*vec3(.82,1.1,1.)*mix(.95,1.7,bend)*mix(.5,1.,mm.a)*(.82+.36*fract(off.z*41.));`);
+          vG = meadow(q, nz, ${ground.town ? '0., 70.' : 'mm.r, hy'})*vec3(.82,1.1,1.)*mix(.95,1.7,bend)*mix(.5,1.,mm.a)*(.82+.36*fract(off.z*41.));
+          ${ground.photo ? `{ vec3 st = texture2D(ph, q/${SIZE.toFixed(1)}+.5).rgb; st *= st*.62; st = max(mix(vec3(dot(st,vec3(.3,.6,.1))), st, 1.7), 0.); vG = mix(vG, st*vec3(1.,1.18,.8)*mix(.6,1.,bend), .8); }` : ''}`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vG;').replace('#include <map_fragment>', 'vec4 tx = texture2D(map, vMapUv); diffuseColor = vec4(vG*mix(vec3(1.),min(vec3(dot(tx.rgb,vec3(1.54))),2.2),.8), tx.a);')
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.;')
         // Light through the blades when looking toward the sun

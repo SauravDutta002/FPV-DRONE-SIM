@@ -110,6 +110,8 @@ The towns in `public/maps` are baked from open map data by `tools/bake-town.py`.
 
 - Roads, railway, places and Shimla buildings: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.
 - Other buildings: [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints), ODbL.
+- Raiwala buildings: [Google Open Buildings](https://sites.research.google/gr/open-buildings/), Microsoft and OpenStreetMap outlines, combined by [VIDA](https://source.coop/vida/google-microsoft-osm-open-buildings), ODbL.
+- Raiwala rivers and ground colour: contains modified Copernicus Sentinel data 2026.
 - Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0.
 - Elevation: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS.
 
