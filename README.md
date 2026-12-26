@@ -33,6 +33,8 @@ For development, run `npm start` in `backend` and `npm run dev` in `frontend`.
 - **Raiwala:** the wide Ganga with its sandbars, the Song river bridges, the forest, and an express train through the junction.
 - **The valley:** two race courses, a concrete works and a summit hut.
 
+**Autumn** is the default light: low sun, warm haze and turned leaves. **C** switches to the **Cinematic** camera, which chases the drone with speed blur and a soft background (Medium graphics and up). The **Interceptor** and the **Freestyle quad** look different and fly the same.
+
 **Calm cruise** on the home page turns off wind and crashes, smooths the camera, clears the display and plays soft music.
 
 Each of these places is 5.2 km square. Terrain, roads, railway, tree cover, the rivers, the bridges' positions and lengths, and the position and size of the homes come from map and satellite data. Storeys, colours, roof types and window layouts are invented, and the landmarks are simplified models. Shop signs are made up.

@@ -27,7 +27,7 @@ export class OSD {
 
   update(dt) {
     const a = this.app, q = a.quad, c = a.camera, W = innerWidth, H = innerHeight, fpv = settings.camera === 'fpv';
-    this.hz.hidden = !fpv;
+    this.hz.hidden = !fpv; this.el.classList.toggle('cine', !fpv);
     if (fpv) { const p = Math.asin(Math.max(-1, Math.min(1, -q.r[5]))), roll = Math.atan2(-q.r[3], q.r[4]); this.hzl.style.transform = `rotate(${-roll}rad) translateY(${Math.max(-0.7, Math.min(0.7, p)) * H * 0.42}px)`; }
     this.sticks.set(a.input.sticks); this.st.hidden = !settings.sticks || (TOUCH && !a.input.pad);
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) this.set('big', '');

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SCAN } from '../render/scans.js';
 import { fbm } from '../core/math.js';
-import { TIME } from '../render/atmosphere.js';
+import { ATM, TIME } from '../render/atmosphere.js';
 import { HALF, SIZE } from './terrain.js';
 
 /*
@@ -9,10 +9,12 @@ import { HALF, SIZE } from './terrain.js';
  * they grew, on its real trunk. Further out it is one picture out of 24, chosen by where the camera is, with surface
  * normals so the sun still shapes it. Species: 0 and 1 fir, 2 oak, 3 slender broadleaf. Add 4 for autumn larch gold.
  */
-const TINT = [[2.5, 3.0, 2.6], [2.65, 3.05, 2.5], [1.75, 1.95, 1.45], [2.1, 2.0, 1.5]], GOLD = [2.3, 1.25, 0.5], FADE = 12;
+const TINT = [[2.5, 3.0, 2.6], [2.65, 3.05, 2.5], [1.75, 1.95, 1.45], [2.1, 2.0, 1.5]], GOLD = [2.3, 1.25, 0.5], RUST = [2.35, 0.74, 0.34], OLIVE = [1.0, 0.64, 0.44], TURN = [1.1, 0.84, 0.72], FADE = 12;
 const BAYER = 'float dither(vec2 p){ p = floor(p); return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }';
 const vec = (a) => `vec3(${a.map((v) => v.toFixed(3)).join(',')})`;
-const TINTS = `vec3 tint(float sp, float c){ float s = mod(sp,4.); vec3 t = s < .5 ? ${vec(TINT[0])} : s < 1.5 ? ${vec(TINT[1])} : s < 2.5 ? ${vec(TINT[2])} : ${vec(TINT[3])}; if (sp > 3.5) t *= ${vec(GOLD)}; return t*(.78+.44*c)*mix(vec3(1.06,.98,.86), vec3(.92,1.02,1.1), fract(c*7.3)); }`;
+const TINTS = `vec3 tint(float sp, float c){ float s = mod(sp,4.); vec3 t = s < .5 ? ${vec(TINT[0])} : s < 1.5 ? ${vec(TINT[1])} : s < 2.5 ? ${vec(TINT[2])} : ${vec(TINT[3])}; 
+  // In autumn broadleaves turn gold or rust, some of the conifers with them (larch), and the rest dull a little. fill() does the same for near trees
+  float q = fract(c*13.7), a = aTone.x; if (sp > 3.5) t *= ${vec(GOLD)}*mix(vec3(1.), ${vec(TURN)}, a); else t *= mix(vec3(1.), s > 1.5 ? (q < .42 ? ${vec(RUST)} : ${vec(GOLD)}) : q < .30 ? ${vec(GOLD)} : q < .42 ? ${vec(RUST)} : ${vec(OLIVE)}, a); return t*(.78+.44*c)*mix(vec3(1.06,.98,.86), vec3(.92,1.02,1.1), fract(c*7.3)); }`;
 // Leaves pass some light: brightest looking toward the sun, never quite black in shade
 const GLOW = '{ vec3 wp = worldAt(); float k = pow(max(dot(normalize(wp-cameraPosition),aSunDir),0.),3.); outgoingLight += diffuseColor.rgb*(aSunCol*(.035+.09*k)*sunAt(wp)+aFog*(.46+.22*(vec4(normal,0.)*viewMatrix).y)); }\n#include <opaque_fragment>';
 
@@ -75,7 +77,7 @@ export class Forest {
     for (const pass of [0, 1]) {
       for (let j = i0(cam.z - r); j <= i0(cam.z + r); j++) for (let i = i0(cam.x - r); i <= i0(cam.x + r); i++) for (let k = start[j * n + i]; k < start[j * n + i + 1]; k++) {
         const o = k * 4, dx = P[o] - cam.x, dz = P[o + 2] - cam.z, d = dx * dx + dz * dz; if (d > r * r || (d < 2500 ? 0 : 1) !== pass) continue;
-        const sp = B[o], e = this.near[sp % 4]; if (e.n >= e.cap) continue; const h = P[o + 3], w = h * B[o + 3] / 128, a = B[o + 1] / 255 * 6.2832, c = Math.cos(a) * w, s = Math.sin(a) * w, q = B[o + 2] / 255, T = TINT[sp % 4], g = 0.78 + 0.44 * q, f = q * 7.3 % 1, G = sp > 3 ? GOLD : [1, 1, 1];
+        const sp = B[o], e = this.near[sp % 4]; if (e.n >= e.cap) continue; const h = P[o + 3], w = h * B[o + 3] / 128, a = B[o + 1] / 255 * 6.2832, c = Math.cos(a) * w, s = Math.sin(a) * w, q = B[o + 2] / 255, T = TINT[sp % 4], g = 0.78 + 0.44 * q, f = q * 7.3 % 1, v = q * 13.7 % 1, A = ATM.aTone.value[0], G = sp > 3 ? GOLD.map((k, i) => k * (1 + (TURN[i] - 1) * A)) : (sp > 1 ? (v < 0.42 ? RUST : GOLD) : v < 0.3 ? GOLD : v < 0.42 ? RUST : OLIVE).map((k) => 1 + (k - 1) * A);
         e.leaf.instanceMatrix.array.set([c, 0, -s, 0, 0, h, 0, 0, s, 0, c, 0, P[o], P[o + 1], P[o + 2], 1], e.n * 16); e.leaf.instanceColor.array.set([T[0] * G[0] * g * (1.06 - 0.14 * f), T[1] * G[1] * g * (0.98 + 0.04 * f), T[2] * G[2] * g * (0.86 + 0.24 * f)], e.n * 3); e.n++;
       }
       if (!pass) for (const e of this.near) e.shade = e.n;
@@ -91,7 +93,7 @@ export class Forest {
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, { far: { value: far }, nrm: { value: normals }, uR: this.R, uCut: CUT });
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        attribute vec4 pA, pB; uniform float uR; varying vec3 vF; varying vec2 vRot; varying vec3 vTint; varying float vDs; ${TINTS}
+        attribute vec4 pA, pB; uniform float uR; uniform vec2 aTone; varying vec3 vF; varying vec2 vRot; varying vec3 vTint; varying float vDs; ${TINTS}
         const float WD[4] = float[4](${F(meshes.map((q) => q.W))}); const vec3 HH[4] = vec3[4](${meshes.map((q) => `vec3(${F(q.half)})`).join(',')});`)
         .replace('#include <begin_vertex>', `
           float sp = floor(pB.x*255.+.5), H = pA.w, yaw = pB.y*6.2832; int id = int(mod(sp,4.)); vec3 mid = pA.xyz+vec3(0.,.5*H,0.), V = cameraPosition-mid; vDs = length(V.xz); V = normalize(V);
@@ -138,7 +140,7 @@ export class Forest {
   }
 
   update(cam, range) {
-    this.R.value = range; if (this.range !== range) this.allocate(range);
+    this.R.value = range; if (this.tone !== ATM.aTone.value[0]) { this.tone = ATM.aTone.value[0]; this.at = null; } if (this.range !== range) this.allocate(range);
     if (!this.at || (this.at.x - cam.x) ** 2 + (this.at.z - cam.z) ** 2 > 36) this.fill(cam);
   }
   dispose() { for (const m of this.mats) m.dispose(); for (const [a, b] of this.geo) { a.dispose(); b.dispose(); } }

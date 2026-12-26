@@ -3,7 +3,8 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 /*
  * Everything after the scene is drawn. The scene goes into one multisampled target; glow and sunbeams are worked out
- * at a quarter size and below; then a single full-size pass applies lens, motion blur, tone, colour and grain.
+ * at a quarter size and below; then a single full-size pass applies lens, motion blur, focus, tone, colour and grain.
+ * With a depth image the blur follows how each point really moved past the camera, and the subject stays sharp.
  */
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy,1.,1.); }';
 const pass = (uniforms, fragmentShader, extra = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
@@ -18,27 +19,42 @@ const UP = 'varying vec2 vUv; uniform sampler2D t; uniform vec2 px; uniform floa
 const RAYS = `varying vec2 vUv; uniform sampler2D t; uniform vec2 sun; uniform float asp, amt; void main(){ vec2 d = (sun-vUv)/28.; float w = 1.; vec2 u = vUv; vec3 s = vec3(0.);
   for (int i=0;i<28;i++) { vec3 c = texture2D(t,u).rgb; vec2 q = (u-sun)*vec2(asp,1.); s += min(c,vec3(6.))*w*exp(-dot(q,q)*9.); w *= .964; u += d; } gl_FragColor = vec4(s*amt/28.,1.); }`;
 const FINAL = `
-  varying vec2 vUv; uniform sampler2D t, glow, rays; uniform float uAspect, uTan, uK, uTime, uAnalog, uBlur, uNoise, uFade, uGlow; uniform mat3 uDelta; uniform vec2 uPx;
+  varying vec2 vUv; uniform sampler2D t, glow, rays; uniform float uAspect, uTan, uK, uTime, uAnalog, uBlur, uNoise, uFade, uGlow; uniform mat3 uDelta; uniform vec2 uPx; uniform sampler2D depth; uniform mat4 uInv, uPrev; uniform vec4 uKeep; uniform vec3 uFocus; uniform float uDeep, uFilm, uMax;
   float h(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
   vec2 lens(vec2 u, float k){ vec2 c = (u-.5)*vec2(uAspect,1.); float r2 = dot(c,c), m = .25*(uAspect*uAspect+1.); c *= (1.+k*r2)/(1.+k*m); return c/vec2(uAspect,1.)+.5; }
   vec3 S(vec2 u){ vec3 c = textureLod(t, u, 0.).rgb; return c.r+c.g+c.b < 1e5 ? c : vec3(0.); }
   vec3 soft(vec3 c){ return c/(1.+dot(c,vec3(.21,.72,.07))); }
+  vec4 eye(vec2 u){ return uInv*vec4(u*2.-1., textureLod(depth,u,0.).r*2.-1., 1.); }
+  bool subject(vec4 h){ return uKeep.w > 0. && distance(h.xyz, uKeep.xyz*h.w) < uKeep.w*h.w; }
   void main(){
     vec2 u = vUv; float tm = uTime;
     if (uAnalog > 0.) { float l = floor(u.y*480.); u.x += uAnalog*((h(vec2(l,floor(tm*30.)))-.5)*(.0012+.03*uNoise*uNoise) + .05*uNoise*step(.985,h(vec2(floor(u.y*24.),floor(tm*12.))))); }
-    vec2 a = lens(u,uK), d = (u-.5)*dot(u-.5,u-.5), vel = vec2(0.);
-    if (uBlur > 0.) { vec2 n = (a*2.-1.)*vec2(uAspect,1.)*uTan; vec3 q = uDelta*vec3(n,-1.); vel = clamp(((q.xy/-q.z)/(vec2(uAspect,1.)*uTan)*.5+.5-a)*uBlur, -.07, .07); }
+    vec2 a = lens(u,uK), d = (u-.5)*dot(u-.5,u-.5), vel = vec2(0.); float coc = 0.; bool by = false, me = false;
+    if (uDeep > 0.) {
+      vec4 e = eye(a), p = uPrev*e; me = subject(e); by = me; if (!me) { vel = (p.xy/p.w*.5+.5-a)*uBlur; float l = length(vel); vel *= min(1., uMax/max(l,1e-6));
+      by = uKeep.w > 0. && distance((a*2.-1.)*vec2(uAspect,1.)*uTan, uKeep.xy/-uKeep.z)*-uKeep.z < uKeep.w*1.25+(length(vel)+.01)*2.*uTan*uAspect*-uKeep.z; float z = -e.z/max(e.w,1e-7); coc = uFocus.y*smoothstep(uFocus.x*2., uFocus.x*40., z) + uFocus.z*smoothstep(uFocus.x*.8, uFocus.x*.2, z); }
+    } else if (uBlur > 0.) { vec2 n = (a*2.-1.)*vec2(uAspect,1.)*uTan; vec3 q = uDelta*vec3(n,-1.); vel = clamp(((q.xy/-q.z)/(vec2(uAspect,1.)*uTan)*.5+.5-a)*uBlur, -.07, .07); }
     vec3 c = S(a); vec2 vp = vel/uPx;
-    if (dot(vp,vp) > 2.) { float j = h(gl_FragCoord.xy+tm)-.5; c = vec3(0.); for (int i=0;i<8;i++) c += S(a+vel*((float(i)+j)/7.-.5)); c *= .125; }
+    if (uDeep > 0. && (dot(vp,vp) > 2. || coc > uPx.y*.6)) {
+      // Along the movement and across the lens in one go. The sharp subject never bleeds into the blur around it
+      float j = h(gl_FragCoord.xy+tm), w = 1.; c = S(a);
+      for (int i=0;i<12;i++) { float k = (float(i)+j)/12., t2 = (float(i)+j)*2.39996; vec2 q = a+vel*(k-.5)+vec2(cos(t2)/uAspect,sin(t2))*sqrt(k)*coc; if (by && subject(eye(q))) continue; c += S(q); w += 1.; } c /= w;
+    } else if (dot(vp,vp) > 2.) { float j = h(gl_FragCoord.xy+tm)-.5; c = vec3(0.); for (int i=0;i<8;i++) c += S(a+vel*((float(i)+j)/7.-.5)); c *= .125; }
     else {
       // Restore the crispness lost to resolve and scaling, without halos
       vec3 e0 = S(a+vec2(uPx.x,0.)), e1 = S(a-vec2(uPx.x,0.)), e2 = S(a+vec2(0.,uPx.y)), e3 = S(a-vec2(0.,uPx.y)), m = soft(c); e0 = soft(e0); e1 = soft(e1); e2 = soft(e2); e3 = soft(e3);
       vec3 lo = min(min(e0,e1),min(e2,e3)), hi = max(max(e0,e1),max(e2,e3)), s = clamp(m+(m-(e0+e1+e2+e3)*.25)*.6, min(lo,m), max(hi,m)); c *= max(s,vec3(1e-4))/max(m,vec3(1e-4));
     }
+    if (by) {
+      // A smooth outline where the subject meets the blurred background
+      vec2 X = vec2(uPx.x,0.), Z = vec2(0.,uPx.y); if (subject(eye(a+X)) != me || subject(eye(a-X)) != me || subject(eye(a+Z)) != me || subject(eye(a-Z)) != me) c = (soft(S(a))*2.+soft(S(a+X))+soft(S(a-X))+soft(S(a+Z))+soft(S(a-Z)))/6.; else c = soft(c); c /= max(1.-dot(c,vec3(.21,.72,.07)),1e-3);
+    }
     float ca = uK*.012+uAnalog*.012; if (ca > 0.) { c.r = mix(c.r, S(a+d*ca).r, .8); c.b = mix(c.b, S(a-d*ca).b, .8); }
     if (uGlow > 0.) c += texture2D(glow,a).rgb*uGlow + texture2D(rays,a).rgb;
     c = linearToOutputTexel(vec4(toneMapping(c),1.)).rgb;
     float Y = dot(c,vec3(.21,.72,.07)); c = mix(vec3(Y),c,1.08); c = mix(c, c*c*(3.-2.*c), .24);
+    // Film: blacks lifted a touch and cool, highlights rolled off into warm cream
+    if (uFilm > 0.) { vec3 f = c+vec3(.014,.020,.028)*(1.-Y)*(1.-Y); f *= mix(vec3(.97,1.,1.03), vec3(1.05,1.,.90), smoothstep(.08,.75,Y)); f = mix(f, 1.-(1.-f)*(1.-f*.16), smoothstep(.5,1.,Y)); c = mix(c, f, uFilm); }
     if (uAnalog > 0.) {
       vec3 s = linearToOutputTexel(vec4(toneMapping(S(a-vec2(.0022,0.))),1.)).rgb; float y = dot(c,vec3(.3,.59,.11)), y2 = dot(s,vec3(.3,.59,.11)); vec3 ch = mix(c-y,s-y2,.7);
       vec3 v = vec3(y+(y-y2)*.7)+ch*.82; v *= .93+.07*sin(vUv.y*480.*6.2832); v += (h(gl_FragCoord.xy*.7+tm*61.)-.5)*(.10+.75*uNoise);
@@ -54,10 +70,13 @@ export class Post {
     this.r = renderer; this.scene = scene; this.camera = camera; const T = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
     this.main = { target: T({ depthBuffer: true, samples: 4 }) }; this.bloom = { enabled: true, strength: 0.24, threshold: 1.15 }; this.mips = [2, 4, 8, 16, 32, 64].map((k) => ({ k, rt: T() })); this.rays = T();
     this.pick = pass({ t: V(), px: V2(), th: V(1) }, PICK); this.down = pass({ t: V(), px: V2() }, DOWN); this.up = pass({ t: V(), px: V2(), k: V(1) }, UP, { blending: THREE.AdditiveBlending, transparent: true }); this.ray = pass({ t: V(), sun: { value: new THREE.Vector2() }, asp: V(1), amt: V(0) }, RAYS);
-    this.final = pass({ t: V(), glow: V(), rays: V(), uAspect: V(1), uTan: V(1), uK: V(0), uTime: V(0), uAnalog: V(0), uBlur: V(0), uDelta: { value: new THREE.Matrix3() }, uNoise: V(0), uFade: V(0), uGlow: V(0), uPx: V2() }, FINAL, { toneMapped: true });
-    this.quad = new FullScreenQuad(this.final); this.u = this.final.uniforms; this.last = new THREE.Matrix4(); this.m = new THREE.Matrix4(); this.v = new THREE.Vector3();
+    this.final = pass({ t: V(), glow: V(), rays: V(), uAspect: V(1), uTan: V(1), uK: V(0), uTime: V(0), uAnalog: V(0), uBlur: V(0), uDelta: { value: new THREE.Matrix3() }, uNoise: V(0), uFade: V(0), uGlow: V(0), uPx: V2(), depth: V(), uInv: { value: new THREE.Matrix4() }, uPrev: { value: new THREE.Matrix4() }, uKeep: { value: new THREE.Vector4() }, uFocus: { value: new THREE.Vector3() }, uDeep: V(0), uFilm: V(0), uMax: V(0.07) }, FINAL, { toneMapped: true });
+    this.quad = new FullScreenQuad(this.final); this.u = this.final.uniforms; this.last = new THREE.Matrix4(); this.m = new THREE.Matrix4(); this.v = new THREE.Vector3(); this.was = new THREE.Matrix4();
   }
-  configure({ samples, bloom }) { this.bloom.enabled = bloom; const t = this.main.target; if (t.samples !== samples) { t.samples = samples; t.dispose(); } }
+  configure({ samples, bloom, deep }) {
+    this.bloom.enabled = bloom; const t = this.main.target; if (t.samples === samples && !!t.depthTexture === !!deep) return;
+    t.dispose(); t.depthTexture?.dispose(); t.samples = samples; t.depthTexture = deep ? new THREE.DepthTexture(t.width, t.height, THREE.UnsignedIntType) : null;
+  }
   size(w, h, dpr) {
     const W = Math.max(8, Math.floor(w * dpr)), H = Math.max(8, Math.floor(h * dpr)); this.main.target.setSize(W, H); for (const { k, rt } of this.mips) rt.setSize(Math.max(2, W / k | 0), Math.max(2, H / k | 0)); this.rays.setSize(Math.max(2, W / 6 | 0), Math.max(2, H / 6 | 0));
     this.u.uAspect.value = this.ray.uniforms.asp.value = w / h; this.u.uPx.value.set(1 / W, 1 / H);
@@ -76,8 +95,11 @@ export class Post {
     }
     // Rotation since the last frame, in view space: drives per-pixel motion blur
     this.m.copy(this.last).transpose().multiply(cam.matrixWorld); u.uDelta.value.setFromMatrix4(this.m); this.last.extractRotation(cam.matrixWorld);
+    // Where every point was one frame ago, worked out from this camera so large maps lose no precision
+    const deep = !!src.depthTexture; u.uDeep.value = deep ? 1 : 0; u.depth.value = src.depthTexture; u.uFilm.value = o.film || 0;
+    if (deep) { u.uInv.value.copy(cam.projectionMatrixInverse); u.uPrev.value.copy(this.was).multiply(cam.matrixWorld); this.was.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); const k = o.keep; if (k) { this.v.copy(k.p).applyMatrix4(cam.matrixWorldInverse); u.uKeep.value.set(this.v.x, this.v.y, this.v.z, k.r); } else u.uKeep.value.w = 0; const f = o.focus; if (f) u.uFocus.value.set(f[0], f[1], f[2]); else u.uFocus.value.set(1, 0, 0); u.uMax.value = o.max || 0.07; }
     u.t.value = src.texture; u.glow.value = mips[0].rt.texture; u.rays.value = this.rays.texture; u.uGlow.value = on ? this.bloom.strength * 0.42 : 0; u.uTan.value = Math.tan(cam.fov * Math.PI / 360); u.uTime.value = (u.uTime.value + dt) % 100;
-    u.uBlur.value = o.cut ? 0 : o.blur * Math.min(1.5, (1 / 90) / Math.max(dt, 0.004)); u.uK.value = o.lens; u.uAnalog.value = o.analog; u.uNoise.value = o.noise; u.uFade.value = o.fade;
+    u.uBlur.value = o.cut ? 0 : o.blur * Math.min(o.long ? 2 : 1.5, (o.long ? 1 / 40 : 1 / 90) / Math.max(dt, 0.004)); u.uK.value = o.lens; u.uAnalog.value = o.analog; u.uNoise.value = o.noise; u.uFade.value = o.fade;
     this.draw(this.final, null); r.autoClear = auto;
   }
 }

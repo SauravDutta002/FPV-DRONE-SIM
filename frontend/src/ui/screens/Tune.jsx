@@ -4,7 +4,7 @@ import { settings } from '../../settings.js';
 import { NumberCell, Page, Segments } from '../parts.jsx';
 import { ui, useUI } from '../store.js';
 
-const AXES = [['roll', '#ff6a2b', []], ['pitch', '#4cc3ff', [8, 5]], ['yaw', '#ffd23f', [2, 4]]];
+const AXES = [['roll', '#ff5a4d', []], ['pitch', '#4cc3ff', [8, 5]], ['yaw', '#ffd23f', [2, 4]]];
 const COLUMNS = {
   actual: [['Centre', 10, 400, 5], ['Max rate', 100, 1600, 10], ['Expo', 0, 1, 0.01]],
   betaflight: [['RC rate', 0.1, 2.5, 0.01], ['Super rate', 0, 0.95, 0.01], ['Expo', 0, 1, 0.01]],
@@ -15,7 +15,7 @@ function draw(c) {
   const w = c.clientWidth, h = c.clientHeight, d = devicePixelRatio || 1; c.width = w * d; c.height = h * d;
   const g = c.getContext('2d'); g.scale(d, d);
   const top = Math.max(200, Math.ceil(Math.max(...AXES.map(([a]) => rate(a, 1))) / 200) * 200), L = 40, B = 20, y = (v) => 8 + (h - B - 8) * (1 - v / top);
-  g.font = '11px "B612 Mono"'; g.fillStyle = '#9fb0a9'; g.strokeStyle = 'rgba(242,237,225,.14)';
+  g.font = '12px "Archivo Variable"'; g.fillStyle = '#b4b6b8'; g.strokeStyle = 'rgba(255,255,255,.14)';
   for (let i = 0; i <= 4; i++) { const v = top * i / 4; g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w, y(v)); g.stroke(); g.fillText(String(Math.round(v)), 0, y(v) + 4); }
   g.fillText('stick centre', L, h - 3); g.textAlign = 'right'; g.fillText('full stick', w, h - 3); g.lineWidth = 2;
   for (const [a, colour, dash] of AXES.toReversed()) { g.strokeStyle = colour; g.setLineDash(dash); g.beginPath(); for (let k = 0; k <= 60; k++) g.lineTo(L + (w - L) * k / 60, y(rate(a, k / 60))); g.stroke(); }

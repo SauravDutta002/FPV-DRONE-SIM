@@ -34,6 +34,33 @@ function discTexture() {
   G.addColorStop(0, 'rgba(255,255,255,.9)'); G.addColorStop(0.4, 'rgba(255,255,255,.4)'); G.addColorStop(0.9, 'rgba(255,255,255,.34)'); G.addColorStop(0.97, 'rgba(255,255,255,.65)'); G.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = G; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
 }
 
+/** Paint of the interceptor: white, so the pilot's colour can tint it, with panel lines, a dark collar and markings. */
+function livery() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 1024; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 512, 1024);
+  g.fillStyle = '#1b1c1e'; g.fillRect(0, 800, 512, 224); g.fillRect(0, 772, 512, 9); g.strokeStyle = 'rgba(0,0,0,.38)'; g.lineWidth = 2.5; for (const y of [236, 520, 742]) { g.beginPath(); g.moveTo(0, y); g.lineTo(512, y); g.stroke(); } for (const x of [64, 320]) { g.strokeRect(x, 560, 74, 120); for (const [a, b] of [[8, 8], [66, 8], [8, 112], [66, 112]]) { g.beginPath(); g.arc(x + a, 560 + b, 2.6, 0, 7); g.stroke(); } }
+  g.fillStyle = 'rgba(0,0,0,.05)'; for (let i = 0; i < 260; i++) g.fillRect(Math.random() * 512, Math.random() * 790, 1 + Math.random() * 2, 6 + Math.random() * 40);
+  g.fillStyle = '#fff'; g.font = '700 30px "Archivo Variable",sans-serif'; g.fillText('K-01', 90, 905); g.fillText('K-01', 346, 905);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+/**
+ * Bullet-shaped interceptor. Its nose points along the thrust, so it stands on its tail to hover and lies down to go fast.
+ * Same motor positions as the freestyle quad: only the looks differ, never the flight.
+ */
+let dart;
+function interceptor() {
+  if (dart) return dart;
+  const V2 = (r, y) => new THREE.Vector2(r, y), prof = [V2(0.0005, -0.074), V2(0.016, -0.073), V2(0.025, -0.062), V2(0.0325, -0.035), V2(0.035, 0), V2(0.035, 0.1)]; for (let i = 1; i <= 16; i++) { const t = i / 16; prof.push(V2(0.035 * Math.sqrt(Math.max(0, 1 - t ** 2.1)) + 0.0002, 0.1 + 0.135 * t)); }
+  const hull = new THREE.LatheGeometry(prof, 48), p = hull.attributes.position, uv = hull.attributes.uv; for (let i = 0; i < p.count; i++) uv.setY(i, (p.getY(i) + 0.074) / 0.309);
+  const plain = (l) => mergeGeometries(l.map((g) => { const q = g.index ? g.toNonIndexed() : g; for (const k of ['uv', 'uv1']) q.deleteAttribute(k); return q; })), fins = [], pods = [], caps = [], metal = [];
+  for (const m of MOTORS) {
+    const R = Math.hypot(m.x, m.z), a = Math.atan2(-m.z, m.x), s = new THREE.Shape([V2(0.028, 0.07), V2(R - 0.004, 0.028), V2(R - 0.004, -0.028), V2(R * 0.72, -0.092), V2(R * 0.62, -0.092), V2(0.024, -0.056)]);
+    const f = new THREE.ExtrudeGeometry(s, { depth: 0.0028, bevelEnabled: true, bevelSize: 0.0009, bevelThickness: 0.0009, bevelSegments: 1 }); f.translate(0, 0, -0.0014); f.rotateY(a); fins.push(f);
+    const put = (g, y, l) => { g.translate(m.x, y, m.z); l.push(g); }; put(new THREE.CylinderGeometry(0.0145, 0.0145, 0.05, 24), 0.004, pods); const nose = new THREE.SphereGeometry(0.0145, 24, 10, 0, 6.2832, 0, Math.PI / 2); nose.scale(1, 1.7, 1); put(nose, 0.029, caps); put(new THREE.CylinderGeometry(0.0148, 0.0148, 0.006, 24), -0.012, caps); put(new THREE.CylinderGeometry(0.0125, 0.0105, 0.009, 24), -0.0255, metal); put(new THREE.CylinderGeometry(0.003, 0.003, 0.016, 10), -0.036, metal);
+  }
+  const eye = new THREE.SphereGeometry(0.0125, 20, 14); eye.translate(0, 0.176, -0.0215); const rim = new THREE.TorusGeometry(0.0125, 0.0022, 10, 28); rim.rotateX(-0.42); rim.translate(0, 0.177, -0.0285); const ant = new THREE.CylinderGeometry(0.0012, 0.0012, 0.05, 8); ant.translate(0, -0.05, 0.034); metal.push(ant);
+  return (dart = { hull, map: livery(), fins: plain(fins), pods: plain(pods), caps: plain(caps), metal: plain([...metal, rim]), eye, dark: new THREE.MeshPhysicalMaterial({ color: 0x17191b, roughness: 0.42, clearcoat: 0.4, clearcoatRoughness: 0.35 }), steel: new THREE.MeshStandardMaterial({ color: 0x4a4e52, metalness: 0.9, roughness: 0.3 }), glass: new THREE.MeshPhysicalMaterial({ color: 0x0a1020, roughness: 0.03, clearcoat: 1 }) });
+}
+
 let shared;
 function parts() {
   if (shared) return shared;
@@ -62,8 +89,8 @@ function parts() {
 }
 
 export class DroneModel {
-  constructor(color = '#ff6a2b') {
-    const S = parts(), g = (this.group = new THREE.Group()), body = new THREE.Group(); g.add(body);
+  constructor(color = '#f0402c') {
+    const S = parts(), g = (this.group = new THREE.Group()), body = (this.quad = new THREE.Group()), D = interceptor(), dartBody = (this.dart = new THREE.Group()); g.add(body, dartBody);
     for (const [geo, mat] of S.solid) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; body.add(m); }
     this.propMat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.25, transparent: true, opacity: 0.93, side: THREE.DoubleSide, clearcoat: 0.5 });
     this.antMat = new THREE.MeshStandardMaterial({ color, roughness: 0.5 }); this.ledMat = new THREE.MeshBasicMaterial({ color }); this.discMat = new THREE.MeshBasicMaterial({ color, map: S.discTex, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
@@ -72,14 +99,22 @@ export class DroneModel {
       const p = new THREE.Mesh(S.props[m.spin > 0 ? 1 : 0], this.propMat), d = new THREE.Mesh(S.disc, this.discMat); p.castShadow = true;
       p.position.set(m.x, 0.0275, m.z); d.position.copy(p.position); d.position.y += 0.001; p.rotation.y = Math.random() * 6; body.add(p, d); return { p, d, dir: -m.spin };
     });
-    this.lights = new DroneLights(); body.add(this.lights.group); this.setColor(color);
+    this.paint = new THREE.MeshPhysicalMaterial({ color, map: D.map, roughness: 0.3, clearcoat: 0.9, clearcoatRoughness: 0.12 }); this.trim = new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.15 });
+    for (const [geo, mat] of [[D.hull, this.paint], [D.caps, this.trim], [D.fins, D.dark], [D.pods, D.dark], [D.metal, D.steel], [D.eye, D.glass]]) { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; dartBody.add(m); }
+    this.lights = new DroneLights(); g.add(this.lights.group); this.setKind('interceptor'); this.setColor(color);
   }
-  setColor(c) { this.propMat.color.set(c); this.antMat.color.set(c); this.discMat.color.set(c).lerp(new THREE.Color(1, 1, 1), 0.35); this.ledMat.color.set(c).multiplyScalar(0.6); this.lights?.setColor(c); }
+  /** interceptor or freestyle. The propellers move across: pushers behind the pods, or on top of the arms. */
+  setKind(k) {
+    if (k === this.kind) return; this.kind = k; const dart = k === 'interceptor'; this.dart.position.y = this.lights.group.position.y = dart ? 0.058 : 0;   // stands on its fin tips
+    this.dart.visible = dart; this.quad.visible = !dart;
+    for (const { p, d } of this.props) { (dart ? this.dart : this.quad).add(p, d); p.position.y = dart ? -0.04 : 0.0275; d.position.y = p.position.y + 0.001; } this.lights.setKind(k); if (this.color) this.setColor(this.color);
+  }
+  setColor(c) { this.color = c; const dart = this.kind === 'interceptor'; this.propMat.color.set(dart ? '#1d1f21' : c); this.discMat.color.set(dart ? '#8d8a86' : c).lerp(new THREE.Color(1, 1, 1), dart ? 0 : 0.35); this.antMat.color.set(c); this.paint.color.set(c); this.trim.color.set(c); this.ledMat.color.set(c).multiplyScalar(0.6); this.lights?.setColor(c); }
   /** speed: mean motor speed in rad/s */
   update(dt, speed) {
     const fast = Math.min(1, speed / 700);
     for (const { p, d, dir } of this.props) { p.rotation.y += dir * Math.min(speed, 260 + speed * 0.05) * dt; p.visible = fast < 0.95; d.visible = fast > 0.1; }
     this.propMat.opacity = 0.93 - fast * 0.55; this.discMat.opacity = fast * 0.27;
   }
-  dispose() { this.propMat.dispose(); this.antMat.dispose(); this.ledMat.dispose(); this.discMat.dispose(); this.lights.dispose(); this.lights.trail.removeFromParent(); }
+  dispose() { this.propMat.dispose(); this.paint.dispose(); this.trim.dispose(); this.antMat.dispose(); this.ledMat.dispose(); this.discMat.dispose(); this.lights.dispose(); this.lights.trail.removeFromParent(); }
 }

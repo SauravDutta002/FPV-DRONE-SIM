@@ -9,7 +9,7 @@ import { CELLS, HALF, MAP, SIZE, STEP } from '../world/terrain.js';
  */
 export const ATM = {
   aSky: { value: new Float32Array(3) }, aMap: { value: new Float32Array(2) }, aSunCol: { value: new Float32Array(3) }, aShade: { value: null }, aNoise: { value: null },
-  aFog: { value: new Float32Array(3) }, aFogSun: { value: new Float32Array(3) }, aSunDir: { value: new Float32Array(3) },
+  aTone: { value: new Float32Array(2) }, aFog: { value: new Float32Array(3) }, aFogSun: { value: new Float32Array(3) }, aSunDir: { value: new Float32Array(3) },
 };
 export const TIME = { value: 0 };
 /** 0 by day, 1 when windows and street lamps are on. */
@@ -18,6 +18,8 @@ export const LIT = { value: 0 };
 export function setAirMap() { ATM.aMap.value.set([HALF + STEP / 2, SIZE + STEP]); ATM.aSky.value[2] = MAP.falloff; }
 
 export const PRESETS = {
+  // Low sun in thick warm air over turning leaves. autumn: how far foliage has turned. film: strength of the colour grade
+  autumn: { name: 'Autumn', sky: 'golden', cover: 0.24, autumn: 1, film: 1, az: 112, el: 17, sun: [1, 0.70, 0.40], sunI: 6.4, zenith: [0.27, 0.36, 0.47], horizon: [0.80, 0.68, 0.54], glow: [2.0, 1.42, 0.86], ground: [0.17, 0.12, 0.07], fog: 0.0011, cloud: 0.4, shade: 0.25, env: 0.7, exposure: 0.98, stars: 0 },
   golden: { name: 'Golden hour', az: 112, el: 24, sun: [1, 0.74, 0.47], sunI: 5.6, zenith: [0.075, 0.19, 0.42], horizon: [0.36, 0.43, 0.55], glow: [1.12, 0.68, 0.38], ground: [0.16, 0.14, 0.1], fog: 0.00036, cloud: 0.5, shade: 0.45, env: 0.75, exposure: 1.02, stars: 0 },
   midday: { name: 'Midday', az: 160, el: 54, sun: [1, 0.95, 0.86], sunI: 4.6, zenith: [0.06, 0.2, 0.55], horizon: [0.40, 0.57, 0.80], glow: [0.62, 0.72, 0.84], ground: [0.16, 0.17, 0.12], fog: 0.00025, cloud: 0.42, shade: 0.72, env: 0.8, exposure: 0.74, stars: 0 },
   overcast: { name: 'Overcast', az: 200, el: 40, sun: [0.86, 0.9, 1], sunI: 1.3, zenith: [0.3, 0.35, 0.41], horizon: [0.56, 0.6, 0.63], glow: [0.66, 0.68, 0.7], ground: [0.14, 0.15, 0.13], fog: 0.0008, cloud: 0.95, shade: 0.35, env: 1.05, exposure: 0.92, stars: 0 },
@@ -60,7 +62,9 @@ export function makeSlope() {
 const UV = '((wp.xz+aMap.x)/aMap.y)';
 THREE.ShaderChunk.fog_pars_fragment += `
 #ifdef USE_FOG
-uniform sampler2D aShade, aNoise; uniform vec2 aMap; uniform vec3 aSunCol;
+uniform sampler2D aShade, aNoise; uniform vec2 aMap, aTone; uniform vec3 aSunCol;
+// Turn what is green toward straw and rust, by as much as the season asks. n: 0 to 1, varies the shade
+vec3 turned(vec3 c, float n){ float g = smoothstep(.0,.15,(c.g-max(c.r*.97,c.b))/max(c.g,1e-4)), l = dot(c,vec3(.3,.59,.11)); return mix(c, l*mix(vec3(2.05,1.24,.42), vec3(2.2,.95,.33), n), aTone.x*g*.86); }
 vec3 worldAt(){ return cameraPosition + (vec4(vFogPos,0.)*viewMatrix).xyz; }
 float sunAt(vec3 wp){
   vec2 mu = ${UV}, mi = step(abs(mu-.5),vec2(.498)); float lit = mix(1., smoothstep(-2.,5., wp.y - texture2D(aShade, mu).r), mi.x*mi.y);
@@ -128,12 +132,12 @@ export function makeNoise() {
 
 export class Sky {
   constructor(noise, shade) {
-    this.shade = shade; this.u = { zenith: { value: new THREE.Color() }, ground: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, cloud: { value: 0 }, stars: { value: 0 }, clouds: { value: null }, time: TIME, disc: { value: 1 }, band: { value: 0 }, ...ATM };
+    this.shade = shade; this.u = { zenith: { value: new THREE.Color() }, ground: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, cloud: { value: 0 }, stars: { value: 0 }, clouds: { value: null }, time: TIME, disc: { value: 1 }, cover: { value: 1 }, band: { value: 0 }, ...ATM };
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false, uniforms: this.u,
       vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix)*position, 1.); gl_Position = p.xyww; }',
       fragmentShader: `
-        varying vec3 vD; uniform vec3 zenith, ground, sunCol, aFog, aFogSun, aSunDir; uniform float cloud, stars, time, disc, band; uniform sampler2D clouds;
+        varying vec3 vD; uniform vec3 zenith, ground, sunCol, aFog, aFogSun, aSunDir; uniform float cloud, stars, time, disc, band, cover; uniform sampler2D clouds;
         float h21(vec3 p){ p = fract(p*vec3(443.897,441.423,437.195)); p += dot(p,p.yzx+19.19); return fract((p.x+p.y)*p.z); }
         void main(){
           vec3 d = normalize(vD); float s = max(dot(d,aSunDir),0.), y = max(d.y,0.);
@@ -152,7 +156,7 @@ export class Sky {
             // Volumetric clouds, ray-marched offline: colour in the top half of the image, coverage below
             float az = atan(d.z,d.x)/6.2831853+.5+time*.00006, v = sqrt(asin(min(d.y,1.))/1.5707963); v = clamp(v,.001,.999);
             vec3 cc = pow(texture2D(clouds, vec2(az,.5+v*.5)).rgb, vec3(2.2))*2.5; float a = texture2D(clouds, vec2(az,v*.5)).r;
-            c = mix(c, cc, a*smoothstep(band*.03,band*.03+.02+.0001,d.y));
+            c = mix(c, cc, a*cover*smoothstep(band*.03,band*.03+.02+.0001,d.y));
           }
           if (d.y < 0.) c = mix(c, ground, smoothstep(0.,-.22,d.y));
           gl_FragColor = vec4(c,1.);
@@ -164,7 +168,7 @@ export class Sky {
 
   /** Fetch the cloud image for a preset, keeping only the one in use. */
   async load(id) {
-    const t = await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}sky/${id}.webp`);
+    const t = await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}sky/${PRESETS[id].sky || id}.webp`);
     t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return t;
   }
 
@@ -174,7 +178,7 @@ export class Sky {
     this.sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
     ATM.aFog.value.set(p.horizon); ATM.aFogSun.value.set(p.glow); ATM.aSunDir.value.set(this.sunDir.toArray());
     this.u.zenith.value.setRGB(...p.zenith); this.u.ground.value.setRGB(...p.ground); this.u.sunCol.value.setRGB(...p.sun);
-    this.u.cloud.value = p.cloud; this.u.band.value = p.band || 0; LIT.value = p.lit || 0; this.u.stars.value = p.stars;
+    this.u.cloud.value = p.cloud; this.u.cover.value = p.cover ?? 1; ATM.aTone.value[0] = p.autumn || 0; this.u.band.value = p.band || 0; LIT.value = p.lit || 0; this.u.stars.value = p.stars;
     this.shade.update(this.sunDir); ATM.aSky.value[0] = p.shade * (MAP.town ? 0.5 : 1); ATM.aSunCol.value.set(p.sun.map((v) => v * p.sunI));
     sun.color.setRGB(...p.sun); sun.intensity = p.sunI;
     scene.fog.density = p.fog * MAP.haze; scene.environmentIntensity = p.env * (MAP.town ? 1.35 : 1); renderer.toneMappingExposure = p.exposure;

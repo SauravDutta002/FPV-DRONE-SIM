@@ -2,20 +2,25 @@ import { useEffect, useState } from 'react';
 import { LOCATIONS } from '../../world/layout.js';
 import { PILOT_COLORS } from '../../net/net.js';
 import { settings } from '../../settings.js';
-import { Credits, Menu, Places, Times } from '../parts.jsx';
+import { Credits, Menu, Pick, Places, Segments, Times } from '../parts.jsx';
 import { ui, useUI } from '../store.js';
 import { TOUCH } from '../../input/touch.js';
 
-const Calm = () => <button className="chip" aria-pressed={settings.calm} title="Still air, soft music, a gliding camera and no crashes" onClick={() => ui.set('calm', !settings.calm)}>Calm cruise</button>;
+const Options = ({ light = true }) => <div className="opts">
+  {light && <Pick name="Light"><Times /></Pick>}
+  <Pick name="Camera"><Segments label="Camera" options={[['fpv', 'FPV'], ['chase', 'Cinematic'], ['ground', 'Line of sight']]} value={settings.camera} onChange={(v) => ui.set('camera', v)} /></Pick>
+  <Pick name="Drone"><Segments label="Drone" options={[['interceptor', 'Interceptor'], ['freestyle', 'Freestyle quad']]} value={settings.airframe} onChange={(v) => ui.set('airframe', v)} /></Pick>
+  <Pick name="Style"><Segments label="Flying style" options={[[false, 'Full physics'], [true, 'Calm cruise']]} value={settings.calm} onChange={(v) => ui.set('calm', v)} /></Pick>
+</div>;
 const Fly = () => <button className="go" autoFocus={!TOUCH} onClick={() => ui.app.fly()}>Fly</button>;
 const find = (id) => LOCATIONS.find((l) => l.id === id) || LOCATIONS[0];
 
 export function Home() {
   useUI(); const place = find(settings.location);
   return <Menu>
-    <h1>{place.name}</h1><p className="lede">{place.blurb}</p>
+    <div className="deck"><div className="lead"><h1>{place.name}</h1><p className="lede">{place.blurb}</p>
+      <div className="cta"><Fly /><button onClick={() => ui.show('join')}>Fly with friends</button></div></div><Options /></div>
     <Places current={place.id} />
-    <div className="bar2"><Times /><Calm /><span className="gap" /><button onClick={() => ui.show('join')}>Fly with friends</button><Fly /></div>
     <Credits location={place.id} />
   </Menu>;
 }
@@ -49,9 +54,10 @@ export function Room() {
   if (!room) return <Join />;
   const host = net.isHost, place = find(room.location);
   return <Menu left={<button className="bk" onClick={() => ui.leave()}>Leave room</button>}>
-    <div className="rc"><div><span>Room code</span><strong>{room.code}</strong></div><button onClick={() => ui.copyInvite()}>{TOUCH ? 'Invite friends' : 'Copy invite link'}</button><Crew room={room} me={net.id} /></div>
+    <div className="deck"><div className="lead"><div className="rc"><div><span>Room code</span><strong>{room.code}</strong></div><button onClick={() => ui.copyInvite()}>{TOUCH ? 'Invite friends' : 'Copy invite link'}</button></div>
+      <Crew room={room} me={net.id} />{!host && <p className="lede">{place.name}. The host picks the place.</p>}
+      <div className="cta"><Fly />{place.kind === 'race' && host && <button onClick={() => ui.race()}>Start race for everyone</button>}</div></div><Options light={host} /></div>
     <Places current={room.location} disabled={!host} />
-    <div className="bar2">{host ? <Times /> : <p className="lede">{place.name}. The host picks the place.</p>}<Calm /><span className="gap" />{place.kind === 'race' && host && <button onClick={() => ui.race()}>Start race for everyone</button>}<Fly /></div>
   </Menu>;
 }
 

@@ -1,7 +1,7 @@
 /* Room client: JSON for control, 32-byte packets for flight state at 30 Hz, interpolated playback. */
 const DELAY = 0.1;    // seconds of playback buffer
 
-export const PILOT_COLORS = ['#ff6a2b', '#4cc3ff', '#ffd23f', '#e66bff'];
+export const PILOT_COLORS = ['#f0402c', '#4cc3ff', '#ffd23f', '#e66bff'];
 
 export function encode(buf, t, quad, throttle, flags) {
   const d = new DataView(buf);

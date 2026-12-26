@@ -16,7 +16,7 @@ export const MAX_PILOTS = 4;
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // no 0/O, 1/I/L
 const STATE_BYTES = 32;                              // one packed flight-state packet
 const LOCATIONS = new Set(['meadow', 'ridge', 'works', 'summit', 'mussoorie', 'shimla', 'rishikesh', 'raiwala']);
-const TIMES = new Set(['golden', 'midday', 'overcast', 'winterline', 'night']);
+const TIMES = new Set(['autumn', 'golden', 'midday', 'overcast', 'winterline', 'night']);
 
 const cleanName = (n) => (typeof n === 'string' ? n.replace(/[\p{C}<>&"'`]/gu, '').trim().slice(0, 16) : '') || 'Pilot';
 

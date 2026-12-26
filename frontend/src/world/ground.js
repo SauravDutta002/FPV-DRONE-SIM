@@ -138,7 +138,9 @@ export class Ground {
           gRock = (1.-green)*(1.-gSnow); c *= mix(.45,1.,m.a);
           // Trees beyond the shadow map still shade the ground, away from the sun
           { vec2 o = aSunDir.xz/max(aSunDir.y,.25); float cs = texture2D(mk,(p+o*5.)/${SIZE.toFixed(1)}+.5).a; c *= mix(1., mix(.42,1.,smoothstep(.36,.95,cs)), smoothstep(30.,75.,dist)); }
-          diffuseColor.rgb = clamp(c,0.,.95);`)
+          c = turned(c, smoothstep(.35,.7,n1.g*.6+n2.r*.4));
+          // Fallen leaves under and around the trees
+          if (aTone.x > 0.) { float lf = aTone.x*(1.-gPave)*(1.-gSnow)*(1.-gRock)*smoothstep(.28,.62, max(${town ? 'wood*.95' : '0.'}, 1.-m.a)+(n2.r-.5)*.5)*smoothstep(-.2,.6,yy); if (lf > .01) c = mix(c, duo(7,p,gp,.27,far)*mix(vec3(.30,.155,.050), vec3(.33,.135,.045), smoothstep(.45,.62,n2.g)), lf*.8); } diffuseColor.rgb = clamp(c,0.,.95);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(.97,.86,gRock), .3, gWet); roughnessFactor = mix(roughnessFactor,.58,gSnow);')
         .replace('#include <normal_fragment_maps>', `{ vec3 wN = normalize(N0 + gS*(1.-.8*gWet) - N0*dot(gS,N0)*.6); normal = normalize((viewMatrix*vec4(wN,0.)).xyz); }`);
     };
@@ -251,7 +253,7 @@ export class Grass {
           vec3 transformed = vec3(q.x+v.x, hy+v.y*tall*1.25-.015, q.y+v.z);
           vG = meadow(q, nz, ${ground.town ? '0., 70.' : 'mm.r, hy'})*vec3(.82,1.1,1.)*mix(.95,1.7,bend)*mix(.5,1.,mm.a)*(.82+.36*fract(off.z*41.));
           ${ground.photo ? `{ vec3 st = texture2D(ph, q/${SIZE.toFixed(1)}+.5).rgb; st *= st*.62; st = max(mix(vec3(dot(st,vec3(.3,.6,.1))), st, 1.7), 0.); vG = mix(vG, st*vec3(1.,1.18,.8)*mix(.6,1.,bend), .8); }` : ''}`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vG;').replace('#include <map_fragment>', 'vec4 tx = texture2D(map, vMapUv); diffuseColor = vec4(vG*mix(vec3(1.),min(vec3(dot(tx.rgb,vec3(1.54))),2.2),.8), tx.a);')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vG;').replace('#include <map_fragment>', 'vec4 tx = texture2D(map, vMapUv); diffuseColor = vec4(turned(vG, .25)*mix(1., .74*mix(.5,1.,smoothstep(0.,.55,vMapUv.y)), aTone.x)*mix(vec3(1.),min(vec3(dot(tx.rgb,vec3(1.54))),2.2),.8), tx.a);')
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.;')
         // Light through the blades when looking toward the sun
         .replace('#include <opaque_fragment>', '{ vec3 wp = worldAt(); float k = pow(max(dot(normalize(wp-cameraPosition),aSunDir),0.),4.); outgoingLight += diffuseColor.rgb*(aSunCol*k*.18*sunAt(wp)+aFog*.55); }\n#include <opaque_fragment>');

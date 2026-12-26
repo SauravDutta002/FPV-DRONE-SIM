@@ -199,8 +199,8 @@ export class Structures {
 function label(text, sub, bg, fg) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 96; const g = c.getContext('2d');
   g.fillStyle = bg; g.fillRect(0, 0, 512, 96); g.fillStyle = fg; g.textBaseline = 'middle';
-  g.font = '800 62px "Archivo Variable", sans-serif'; g.fillText(text, 24, 52);
-  g.font = '700 26px "Archivo Variable", sans-serif'; g.textAlign = 'right'; g.fillText(sub, 490, 52);
+  g.font = '800 54px "Archivo Variable", sans-serif'; g.fillText(text, 24, 52);
+  g.font = '700 21px "Archivo Variable", sans-serif'; g.textAlign = 'right'; g.fillText(sub, 490, 52);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 

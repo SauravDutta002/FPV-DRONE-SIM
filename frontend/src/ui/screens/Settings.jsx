@@ -12,11 +12,13 @@ export function Settings() {
   return <Page><div className="cols">
     <section>
       <h3>Camera</h3>
-      <Segments label="Camera" options={[['fpv', 'FPV'], ['chase', 'Chase'], ['ground', 'Line of sight']]} value={settings.camera} onChange={(v) => ui.set('camera', v)} />
+      <Segments label="Camera" options={[['fpv', 'FPV'], ['chase', 'Cinematic'], ['ground', 'Line of sight']]} value={settings.camera} onChange={(v) => ui.set('camera', v)} />
       <Range k="tilt" label="Camera tilt" min={0} max={60} step={1} unit="°" />
       <Range k="fov" label="Field of view" min={60} max={110} step={1} unit="°" />
       <Range k="blur" label="Motion blur" min={0} max={1} step={0.1} />
       <Range k="analog" label="Analog video look" min={0} max={1} step={0.1} />
+      <h3>Drone</h3>
+      <Segments label="Drone" options={[['interceptor', 'Interceptor'], ['freestyle', 'Freestyle quad']]} value={settings.airframe} onChange={(v) => ui.set('airframe', v)} />
       <h3>Drone lights</h3>
       <Segments label="Drone lights" options={PATTERNS} value={settings.led} onChange={(v) => ui.set('led', v)} />
       <Toggle k="headlight" label="Headlight at night" />

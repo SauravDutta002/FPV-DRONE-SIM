@@ -22,7 +22,13 @@ async function start(canvas, osd) {
 function Loading() {
   const { load } = useUI();
   if (load.gone) return null;
-  return <div id="load" className={load.done ? 'gone' : ''}><div><b>Kestrel</b><p id="loadmsg">{load.msg}</p><i><em style={{ transform: `scaleX(${load.k})` }} /></i></div></div>;
+  const p = load.place, file = p ? `places/${p.id}-wide.webp` : 'places/loading.webp';
+  return <div id="load" className={load.done ? 'gone' : ''}>
+    <img src={`${import.meta.env.BASE_URL}${file}${p ? `?v=${__VERSIONS__[file]}` : ''}`} alt="" />
+    <div className="word"><b>{p ? p.name : 'Kestrel'}</b><p id="loadmsg">{load.msg}</p></div>
+    <span className="pct" aria-hidden="true">{Math.round(load.k * 100)}%</span>
+    <i role="progressbar" aria-label="Loading" aria-valuenow={Math.round(load.k * 100)}><em style={{ transform: `scaleX(${load.k})` }} /></i>
+  </div>;
 }
 
 function Toast() {

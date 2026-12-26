@@ -23,7 +23,7 @@ class UI {
 
   // ---------- called by the simulator ----------
   progress(msg, k = this.load.k) { this.load = { ...this.load, msg, k }; this.touch(); }
-  loading(msg) { this.load = { msg, k: 0.05, done: false, gone: false }; this.touch(); }
+  loading(msg, place = null) { this.load = { msg, k: 0.05, done: false, gone: false, place }; this.touch(); }
   loaded() { this.load = { ...this.load, done: true }; this.touch(); setTimeout(() => { if (this.load.done) { this.load = { ...this.load, gone: true }; this.touch(); } }, 700); }
   tick(dt) { for (const f of this.frames) f(dt); this.wiz?.update(dt); }
   toast(s) { this.message = s; this.messageOn = true; clearTimeout(this.toastTimer); this.toastTimer = setTimeout(() => { this.messageOn = false; this.touch(); }, 2200); this.touch(); }
