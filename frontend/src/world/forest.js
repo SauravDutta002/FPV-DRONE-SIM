@@ -12,9 +12,10 @@ import { HALF, SIZE } from './terrain.js';
 const TINT = [[2.5, 3.0, 2.6], [2.65, 3.05, 2.5], [1.75, 1.95, 1.45], [2.1, 2.0, 1.5]], GOLD = [2.3, 1.25, 0.5], RUST = [2.35, 0.74, 0.34], OLIVE = [1.0, 0.64, 0.44], TURN = [1.1, 0.84, 0.72], FADE = 12;
 const BAYER = 'float dither(vec2 p){ p = floor(p); return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }';
 const vec = (a) => `vec3(${a.map((v) => v.toFixed(3)).join(',')})`;
-const TINTS = `vec3 tint(float sp, float c){ float s = mod(sp,4.); vec3 t = s < .5 ? ${vec(TINT[0])} : s < 1.5 ? ${vec(TINT[1])} : s < 2.5 ? ${vec(TINT[2])} : ${vec(TINT[3])}; 
+const TINTS = `vec3 turnOf(float sp, float c){ float s = mod(sp,4.), q = fract(c*13.7), a = aTone.x; return sp > 3.5 ? ${vec(GOLD)}*mix(vec3(1.), ${vec(TURN)}, a) : mix(vec3(1.), s > 1.5 ? (q < .42 ? ${vec(RUST)} : ${vec(GOLD)}) : q < .30 ? ${vec(GOLD)} : q < .42 ? ${vec(RUST)} : ${vec(OLIVE)}, a); }
+vec3 tint(float sp, float c){ float s = mod(sp,4.); vec3 t = s < .5 ? ${vec(TINT[0])} : s < 1.5 ? ${vec(TINT[1])} : s < 2.5 ? ${vec(TINT[2])} : ${vec(TINT[3])}; 
   // In autumn broadleaves turn gold or rust, some of the conifers with them (larch), and the rest dull a little. fill() does the same for near trees
-  float q = fract(c*13.7), a = aTone.x; if (sp > 3.5) t *= ${vec(GOLD)}*mix(vec3(1.), ${vec(TURN)}, a); else t *= mix(vec3(1.), s > 1.5 ? (q < .42 ? ${vec(RUST)} : ${vec(GOLD)}) : q < .30 ? ${vec(GOLD)} : q < .42 ? ${vec(RUST)} : ${vec(OLIVE)}, a); return t*(.78+.44*c)*mix(vec3(1.06,.98,.86), vec3(.92,1.02,1.1), fract(c*7.3)); }`;
+  return t*(.78+.44*c)*mix(vec3(1.06,.98,.86), vec3(.92,1.02,1.1), fract(c*7.3)); }`;
 // Leaves pass some light: brightest looking toward the sun, never quite black in shade
 const GLOW = '{ vec3 wp = worldAt(); float k = pow(max(dot(normalize(wp-cameraPosition),aSunDir),0.),3.); outgoingLight += diffuseColor.rgb*(aSunCol*(.035+.09*k)*sunAt(wp)+aFog*(.46+.22*(vec4(normal,0.)*viewMatrix).y)); }\n#include <opaque_fragment>';
 
@@ -42,7 +43,7 @@ export class Forest {
     const leafMat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true });
     leafMat.onBeforeCompile = (s) => { Object.assign(s.uniforms, u); s.vertexShader = move(s.vertexShader, true); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform mediump sampler2DArray cards; uniform float uR; varying vec2 vTree; varying vec3 vCuv; ${BAYER}`)
       .replace('#include <map_fragment>', `${fade} vec4 tx = texture(cards, vCuv, -.7); if (tx.a < .36) discard; diffuseColor.rgb *= tx.rgb;`).replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.;').replace('#include <opaque_fragment>', GLOW); };
-    const woodMat = new THREE.MeshLambertMaterial({ map: scans.bark, vertexColors: true }); woodMat.onBeforeCompile = (s) => { Object.assign(s.uniforms, u); s.vertexShader = move(s.vertexShader, false); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uR; varying vec2 vTree; ${BAYER}`).replace('#include <map_fragment>', `${fade}\n#include <map_fragment>`); };
+    const woodMat = new THREE.MeshLambertMaterial({ map: scans.bark, vertexColors: true, side: THREE.DoubleSide }); woodMat.onBeforeCompile = (s) => { Object.assign(s.uniforms, u); s.vertexShader = move(s.vertexShader, false); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uR; varying vec2 vTree; ${BAYER}`).replace('#include <map_fragment>', `${fade}\n#include <map_fragment>`).replace('#include <opaque_fragment>', '{ vec3 wn = (vec4(normal,0.)*viewMatrix).xyz; outgoingLight += diffuseColor.rgb*aFog*(.42+.20*wn.y); }\n#include <opaque_fragment>'); };
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }); depth.onBeforeCompile = (s) => { Object.assign(s.uniforms, u); s.vertexShader = move(s.vertexShader, true); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray cards; varying vec2 vTree; varying vec3 vCuv;').replace('#include <map_fragment>', 'if (texture(cards, vCuv).a < .4) discard;'); };
     this.mats = [leafMat, woodMat, depth];
     this.geo = meshes.map((m, k) => {
@@ -93,16 +94,16 @@ export class Forest {
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, { far: { value: far }, nrm: { value: normals }, uR: this.R, uCut: CUT });
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        attribute vec4 pA, pB; uniform float uR; uniform vec2 aTone; varying vec3 vF; varying vec2 vRot; varying vec3 vTint; varying float vDs; ${TINTS}
+        attribute vec4 pA, pB; uniform float uR; uniform vec2 aTone; varying vec3 vF; varying vec2 vRot; varying vec3 vTint, vTurn; varying float vDs; ${TINTS}
         const float WD[4] = float[4](${F(meshes.map((q) => q.W))}); const vec3 HH[4] = vec3[4](${meshes.map((q) => `vec3(${F(q.half)})`).join(',')});`)
         .replace('#include <begin_vertex>', `
           float sp = floor(pB.x*255.+.5), H = pA.w, yaw = pB.y*6.2832; int id = int(mod(sp,4.)); vec3 mid = pA.xyz+vec3(0.,.5*H,0.), V = cameraPosition-mid; vDs = length(V.xz); V = normalize(V);
           float el = asin(clamp(V.y,-1.,1.))*57.3+(pB.z-.5)*14., row = el < 21. ? 0. : el < 53. ? 1. : 2., col = mod(floor((atan(V.x,V.z)-yaw)/.785398+.5),8.); vec3 rt = normalize(vec3(V.z,0.,-V.x)), up = cross(V,rt);
           vec2 q = uv*2.-1.; float hh = row < .5 ? HH[id].x : row < 1.5 ? HH[id].y : HH[id].z;
           vec3 transformed = (mid+rt*q.x*WD[id]*H*pB.w*1.992+up*q.y*hh*H)*step(uR-${FADE}., vDs);
-          vF = vec3((col+uv.x)/8., (row+uv.y)/3., float(id)); vRot = vec2(cos(yaw),sin(yaw)); vTint = tint(sp, pB.z);`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform mediump sampler2DArray far, nrm; uniform float uR, uCut; varying vec3 vF, vTint; varying vec2 vRot; varying float vDs; ${BAYER}`)
-        .replace('#include <map_fragment>', `if (dither(gl_FragCoord.xy) >= smoothstep(uR-${FADE}., uR, vDs)) discard; vec4 tx = texture(far, vF, -.5); float al = clamp((tx.a-.30)/max(fwidth(tx.a),.10)+.5, 0., 1.); if (al < uCut) discard; diffuseColor = vec4(tx.rgb*vTint, al);`)
+          vF = vec3((col+uv.x)/8., (row+uv.y)/3., float(id)); vRot = vec2(cos(yaw),sin(yaw)); vTint = tint(sp, pB.z); vTurn = turnOf(sp, pB.z);`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform mediump sampler2DArray far, nrm; uniform float uR, uCut; varying vec3 vF, vTint, vTurn; varying vec2 vRot; varying float vDs; ${BAYER}`)
+        .replace('#include <map_fragment>', `if (dither(gl_FragCoord.xy) >= smoothstep(uR-${FADE}., uR, vDs)) discard; vec4 tx = texture(far, vF, -.5); float al = clamp((tx.a-.30)/max(fwidth(tx.a),.10)+.5, 0., 1.); if (al < uCut) discard; diffuseColor = vec4(tx.rgb*vTint*mix(vec3(.62,.60,.58), vTurn, smoothstep(-.10,.08,(tx.g-tx.r)/max(tx.g,.01))), al);`)
         .replace('#include <normal_fragment_begin>', 'vec3 nl = texture(nrm, vF).xyz*2.-1.; nl.xz = vec2(nl.x*vRot.x+nl.z*vRot.y, -nl.x*vRot.y+nl.z*vRot.x); vec3 normal = normalize((viewMatrix*vec4(nl,0.)).xyz); vec3 nonPerturbedNormal = normal; float faceDirection = 1.;')
         .replace('#include <opaque_fragment>', GLOW);
     };

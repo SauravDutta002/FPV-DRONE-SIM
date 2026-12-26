@@ -19,7 +19,7 @@ export function setAirMap() { ATM.aMap.value.set([HALF + STEP / 2, SIZE + STEP])
 
 export const PRESETS = {
   // Low sun in thick warm air over turning leaves. autumn: how far foliage has turned. film: strength of the colour grade
-  autumn: { name: 'Autumn', sky: 'golden', cover: 0.24, autumn: 1, film: 1, az: 112, el: 17, sun: [1, 0.70, 0.40], sunI: 6.4, zenith: [0.27, 0.36, 0.47], horizon: [0.80, 0.68, 0.54], glow: [2.0, 1.42, 0.86], ground: [0.17, 0.12, 0.07], fog: 0.0011, cloud: 0.4, shade: 0.25, env: 0.7, exposure: 0.98, stars: 0 },
+  autumn: { name: 'Autumn', sky: 'golden', cover: 0.24, autumn: 1, film: 1, az: 112, el: 17, sun: [1, 0.70, 0.40], sunI: 6.4, zenith: [0.27, 0.36, 0.47], horizon: [0.80, 0.68, 0.54], glow: [2.0, 1.42, 0.86], ground: [0.17, 0.12, 0.07], fog: 0.0011, cloud: 0.4, shade: 0.25, env: 0.88, exposure: 0.98, stars: 0 },
   golden: { name: 'Golden hour', az: 112, el: 24, sun: [1, 0.74, 0.47], sunI: 5.6, zenith: [0.075, 0.19, 0.42], horizon: [0.36, 0.43, 0.55], glow: [1.12, 0.68, 0.38], ground: [0.16, 0.14, 0.1], fog: 0.00036, cloud: 0.5, shade: 0.45, env: 0.75, exposure: 1.02, stars: 0 },
   midday: { name: 'Midday', az: 160, el: 54, sun: [1, 0.95, 0.86], sunI: 4.6, zenith: [0.06, 0.2, 0.55], horizon: [0.40, 0.57, 0.80], glow: [0.62, 0.72, 0.84], ground: [0.16, 0.17, 0.12], fog: 0.00025, cloud: 0.42, shade: 0.72, env: 0.8, exposure: 0.74, stars: 0 },
   overcast: { name: 'Overcast', az: 200, el: 40, sun: [0.86, 0.9, 1], sunI: 1.3, zenith: [0.3, 0.35, 0.41], horizon: [0.56, 0.6, 0.63], glow: [0.66, 0.68, 0.7], ground: [0.14, 0.15, 0.13], fog: 0.0008, cloud: 0.95, shade: 0.35, env: 1.05, exposure: 0.92, stars: 0 },

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ATM, LIT, PRESETS, Shade, Sky, TIME, makeNoise, setAirMap, shareTextures } from '../render/atmosphere.js';
 import { loadScans } from '../render/scans.js';
+import { Air } from '../render/air.js';
 import { DroneModel } from '../render/drone.js';
 import { Post } from '../render/post.js';
 import { Terrain, HALF, MAP, MAPS, useMap } from '../world/terrain.js';
@@ -33,9 +34,9 @@ const REST = { roll: 0, pitch: 0, yaw: 0 }, DT = 0.001, PAGES = new Set(['settin
 const QUALITY = {
   low: { dpr: 0.8, samples: 0, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 40, detail: 0.5 },
   mobile: { dpr: 1.3, samples: 2, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 34, detail: 0.5 },
-  medium: { dpr: 1, samples: 2, shadow: 1024, grass: 11000, radius: 27, bloom: true, deep: true, trees: 58, detail: 0.8 },
-  high: { dpr: 1.5, samples: 4, shadow: 2048, grass: 30000, radius: 42, bloom: true, deep: true, trees: 90, detail: 1.2 },
-  ultra: { dpr: 2, samples: 4, shadow: 4096, grass: 70000, radius: 62, bloom: true, deep: true, trees: 140, detail: 1.8 },
+  medium: { dpr: 1, samples: 2, shadow: 1024, grass: 15000, leaves: 700, motes: 420, radius: 27, bloom: true, deep: true, trees: 58, detail: 0.8 },
+  high: { dpr: 1.5, samples: 4, shadow: 2048, grass: 36000, leaves: 1100, motes: 700, radius: 42, bloom: true, deep: true, trees: 90, detail: 1.2 },
+  ultra: { dpr: 2, samples: 4, shadow: 4096, grass: 80000, leaves: 1600, motes: 1000, radius: 62, bloom: true, deep: true, trees: 140, detail: 1.8 },
 };
 
 const T0 = performance.now(), marks = [];
@@ -174,6 +175,7 @@ export class Sim {
     const c = this.sun.shadow.camera, e = (this.shadowR = q.shadow >= 4096 ? 95 : q.shadow >= 2048 ? 65 : 42); c.left = c.bottom = -e; c.right = c.top = e; c.near = 1; c.far = 700; c.updateProjectionMatrix(); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.06;
     if (this.grass) { this.scene.remove(this.grass.mesh); this.grass.mesh.geometry.dispose(); this.grass.mesh.material.dispose(); this.grass = null; }
     if (q.grass) { this.grass = new Grass(this.ground, this.noise, this.scans, q.grass, q.radius); this.scene.add(this.grass.mesh); }
+    if (this.air) { this.scene.remove(this.air.group); this.air.dispose(); this.air = null; } if (q.leaves) { this.air = new Air(q.leaves, q.motes); this.scene.add(this.air.group); }
     CUT.value = q.samples ? 0.02 : 0.5; this.post.configure(q); this.resize();
   }
   get ledIndex() { return Math.max(0, PATTERNS.findIndex((p) => p[0] === settings.led)); }
@@ -397,6 +399,7 @@ export class Sim {
     this.drone.lights.pattern = settings.led; this.drone.lights.update(dt, d.group.position, cam.position, this.lens, this.dark, 1, flying && !fpv); this.ghostModel.setKind(settings.airframe);
     if (this.night) { const on = flying && settings.headlight && settings.led !== 'off'; this.head.intensity = on ? 150 : 0; if (on) { this.head.position.copy(d.group.position); this.head.target.position.set(0, 0.12, -1).applyQuaternion(d.group.quaternion).add(d.group.position); } }
     // World follows the camera
+    this.air?.update(cam.position, this.lens, flying ? d.group.position : null, this.armed ? clamp((q.m[0] + q.m[1] + q.m[2] + q.m[3]) / 9000) : 0, this.terrain);
     const cp = cam.position; this.sky.mesh.position.copy(cp); this.ground.update(cp, this.q.detail); this.forest.update(cp, this.q.trees); this.grass?.update(cp, cp.y - this.terrain.height(cp.x, cp.z)); this.structs.update(dt); this.townView?.update(dt, this.renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)) / 4, cp); this.gatesView.update(this.race.done ? -1 : this.race.next, TIME.value, this.night);
     const menu = !flying; const f = (this._f ||= new THREE.Vector3()); cam.getWorldDirection(f); const e = this.shadowR, S = this.sun.shadow.camera; if (S.right !== e) { S.left = S.bottom = -e; S.right = S.top = e; S.updateProjectionMatrix(); }
     f.y = 0; f.normalize().multiplyScalar(e * 0.6).add(cp); const tx = 2 * e / this.sun.shadow.mapSize.x * 8; f.set(Math.round(f.x / tx) * tx, Math.round(f.y / tx) * tx, Math.round(f.z / tx) * tx);

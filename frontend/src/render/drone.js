@@ -99,7 +99,7 @@ export class DroneModel {
       const p = new THREE.Mesh(S.props[m.spin > 0 ? 1 : 0], this.propMat), d = new THREE.Mesh(S.disc, this.discMat); p.castShadow = true;
       p.position.set(m.x, 0.0275, m.z); d.position.copy(p.position); d.position.y += 0.001; p.rotation.y = Math.random() * 6; body.add(p, d); return { p, d, dir: -m.spin };
     });
-    this.paint = new THREE.MeshPhysicalMaterial({ color, map: D.map, roughness: 0.3, clearcoat: 0.9, clearcoatRoughness: 0.12 }); this.trim = new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.15 });
+    this.paint = new THREE.MeshPhysicalMaterial({ color, map: D.map, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.14, envMapIntensity: 0.75 }); this.trim = new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.15 });
     for (const [geo, mat] of [[D.hull, this.paint], [D.caps, this.trim], [D.fins, D.dark], [D.pods, D.dark], [D.metal, D.steel], [D.eye, D.glass]]) { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; dartBody.add(m); }
     this.lights = new DroneLights(); g.add(this.lights.group); this.setKind('interceptor'); this.setColor(color);
   }
@@ -109,7 +109,7 @@ export class DroneModel {
     this.dart.visible = dart; this.quad.visible = !dart;
     for (const { p, d } of this.props) { (dart ? this.dart : this.quad).add(p, d); p.position.y = dart ? -0.04 : 0.0275; d.position.y = p.position.y + 0.001; } this.lights.setKind(k); if (this.color) this.setColor(this.color);
   }
-  setColor(c) { this.color = c; const dart = this.kind === 'interceptor'; this.propMat.color.set(dart ? '#1d1f21' : c); this.discMat.color.set(dart ? '#8d8a86' : c).lerp(new THREE.Color(1, 1, 1), dart ? 0 : 0.35); this.antMat.color.set(c); this.paint.color.set(c); this.trim.color.set(c); this.ledMat.color.set(c).multiplyScalar(0.6); this.lights?.setColor(c); }
+  setColor(c) { this.color = c; const dart = this.kind === 'interceptor'; this.propMat.color.set(dart ? '#1d1f21' : c); this.discMat.color.set(dart ? '#8d8a86' : c).lerp(new THREE.Color(1, 1, 1), dart ? 0 : 0.35); this.antMat.color.set(c); this.paint.color.set(c).multiplyScalar(0.5); this.trim.color.set(c).multiplyScalar(0.5); this.ledMat.color.set(c).multiplyScalar(0.6); this.lights?.setColor(c); }
   /** speed: mean motor speed in rad/s */
   update(dt, speed) {
     const fast = Math.min(1, speed / 700);

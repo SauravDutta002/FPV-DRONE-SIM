@@ -30,7 +30,7 @@ export class DroneLights {
   setColor(c) { this.pilot.set(c); }
   /** p: world position. dark: 0 by day to 1 at night, when the glow and trail are strongest. */
   update(dt, p, cam, height, dark, scale = 1, trail = true) {
-    this.t += dt; const t = this.t, on = this.pattern !== 'off'; this.group.visible = on; this.px.value = height * scale; this.dim.value = 0.2 + 0.8 * dark;
+    this.t += dt; const t = this.t, on = this.pattern !== 'off'; this.group.visible = on; this.px.value = height * scale; this.dim.value = 0.07 + 0.93 * dark;
     this.col.forEach((c, i) => {
       let k = 1; hue.copy(i === 4 ? hue.setRGB(1, 0.95, 0.85) : i === 5 ? hue.setRGB(1, 0.05, 0.03) : this.pilot);
       if (this.pattern === 'pulse') k = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 3.4)) ** 2; else if (this.pattern === 'strobe') k = i < 4 ? ((t * 1.6 + (i % 2) * 0.12) % 1 < 0.07 ? 2.4 : 0.22) : 1; else if (this.pattern === 'chase' && i < 4) k = 0.12 + 1.3 * Math.max(0, Math.cos(t * 7 - [0, 1, 3, 2][i] * Math.PI / 2)) ** 3; else if (this.pattern === 'rainbow' && i < 4) hue.setHSL((t * 0.22 + i * 0.13) % 1, 1, 0.5);
