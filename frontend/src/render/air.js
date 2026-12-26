@@ -23,7 +23,7 @@ export class Air {
     fragmentShader: `varying vec2 vQ; varying vec4 vS; varying vec3 vN, vP; uniform vec3 aSunDir, aSunCol, aFog;
       void main(){ float w = (1.-vQ.x*vQ.x)*(.75+.25*vQ.x); if (abs(vQ.y) > w) discard; vec3 c = mix(vec3(.52,.24,.045), vec3(.42,.10,.03), step(.55,vS.z)); c = mix(c, vec3(.55,.38,.06), step(.8,vS.y)); c *= .75+.35*smoothstep(.0,.12,abs(vQ.y));
         float n = dot(normalize(vN),aSunDir), back = pow(max(dot(normalize(vP-cameraPosition),aSunDir),0.),4.); gl_FragColor = vec4(c*(aSunCol*(.05+.14*abs(n)+.28*back)+aFog*.5),1.); }` });
-    this.leaves = new THREE.Mesh(g, leaf);
+    this.leaves = new THREE.Mesh(g, leaf); this.thin = (k) => { g.instanceCount = Math.round(leaves * k); this.motes.geometry.setDrawRange(0, Math.round(motes * k)); };
     const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(motes * 3), 3)); q.setAttribute('s', new THREE.BufferAttribute(seeds(motes), 4));
     const dust = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: this.u, vertexShader: `attribute vec4 s; ${wrap} uniform float uH; uniform vec3 aSunDir, aSunCol; varying vec3 vC;
       void main(){ float t = uT*.25; vec3 p = around(s.xyz*${V(BOX)}+vec3(uT*.5+sin(t+s.w*30.), .4*sin(t*1.7+s.x*30.), cos(t*.9+s.y*30.))); float far = distance(p,uCam), k = pow(max(dot(normalize(p-uCam),aSunDir),0.),3.);

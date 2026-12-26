@@ -33,7 +33,7 @@ For development, run `npm start` in `backend` and `npm run dev` in `frontend`.
 - **Raiwala:** the wide Ganga with its sandbars, the Song river bridges, the forest, and an express train through the junction.
 - **The valley:** two race courses, a concrete works and a summit hut.
 
-**Autumn** is the default light: low sun, warm haze and turned leaves. **C** switches to the **Cinematic** camera, which chases the drone with speed blur and a soft background (Medium graphics and up). The **Interceptor** and the **Freestyle quad** look different and fly the same.
+**Autumn** is the default light: low sun, warm haze and turned leaves. **C** switches to the **Cinematic** camera, which chases the drone with speed blur and a soft background (Medium graphics and up). The **Interceptor**, the **Freestyle quad** and the ducted **Cinewhoop** look different and fly the same.
 
 **Calm cruise** on the home page turns off wind and crashes, smooths the camera, clears the display and plays soft music.
 
@@ -100,6 +100,12 @@ It needs two environment variables on the server, and is switched off without th
 
 On your own computer, put them in `backend/.env`, which Git ignores. `backend/.env.example` shows the format. Changing the password signs everyone out.
 
+## Sign in with Google
+
+Optional for players. Signed in, their name, controls, tuning and best laps follow them to other devices. The server checks Google's signature itself (`backend/account.js`) and stores Google's account number, the pilot name and the game settings, not the email address. Players can delete their account from the same page. Without a database, accounts last until the server restarts.
+
+The Google client ID is in `backend/account.js` and `frontend/src/net/account.js`. To use another, set `GOOGLE_CLIENT_ID` on the server and `VITE_GOOGLE_CLIENT_ID` for the site. Every address the game runs at must be listed under **Authorised JavaScript origins** in the Google Cloud console.
+
 ## Changing the world
 
 `frontend/public/terrain.bin` holds the eroded mountains. After editing the shape in `src/world/terrain.js`, run `node tools/bake-terrain.mjs` in `frontend`. `tools/make_textures.py` rebuilds the surface textures.
@@ -117,7 +123,7 @@ The towns in `public/maps` are baked from open map data by `tools/bake-town.py`.
 - Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0.
 - Elevation: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS.
 
-The home page shows the map credit when a town is selected. Keep it there: the licences require it.
+The credit players see is at the bottom of **Settings**, under **Map credits**. Keep it somewhere in the game: the licences require it.
 
 Trees are scans too: `tools/bake-trees.html` turns the Poly Haven models `fir_sapling_medium`, `island_tree_01` and `tree_small_02` into the light versions in `public/trees`.
 

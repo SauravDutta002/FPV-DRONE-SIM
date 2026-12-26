@@ -24,13 +24,14 @@ import { clamp, smoothstep } from '../core/math.js';
 import { Follow } from './follow.js';
 import { PATTERNS } from '../render/lights.js';
 import { Pacer } from '../core/pacer.js';
+import { account } from '../net/account.js';
 import { startPresence } from '../net/presence.js';
 import { countLoss, losses, saveResume, takeResume } from '../core/resume.js';
 import { ui } from '../ui/store.js';
 import { TOUCH, fullscreen, stayAwake } from '../input/touch.js';
 import { OSD } from '../ui/osd.js';
 
-const REST = { roll: 0, pitch: 0, yaw: 0 }, DT = 0.001, PAGES = new Set(['settings', 'radio', 'tune', 'help', 'join']);
+const REST = { roll: 0, pitch: 0, yaw: 0 }, DT = 0.001, PAGES = new Set(['settings', 'radio', 'tune', 'help', 'join', 'account']);
 const QUALITY = {
   low: { dpr: 0.8, samples: 0, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 40, detail: 0.5 },
   mobile: { dpr: 1.3, samples: 2, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 34, detail: 0.5 },
@@ -55,7 +56,7 @@ export class Sim {
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.08, 170000);
     await step('Loading the map', 0.1);
     this.loc = LOCATIONS.find((l) => l.id === settings.location) || LOCATIONS[0]; this.want = this.loc; const first = this.fetchMap(this.loc.map);
-    this.noise = makeNoise(); this.shade = new Shade(); shareTextures(this.noise, this.shade.tex); this.scans = await loadScans(['low', 'mobile'].includes(this.quality));
+    this.noise = makeNoise(); this.shade = new Shade(); shareTextures(this.noise, this.shade.tex); this.scans = await loadScans(['low', 'mobile'].includes(this.quality), r);
     await this.buildWorld(this.loc.map, await first, 0.3);
     this.gatesView = new Gates(); this.scene.add(this.gatesView.group);
     this.sun = new THREE.DirectionalLight(0xffffff, 3); this.sun.castShadow = true; this.scene.add(this.sun, this.sun.target);
@@ -78,7 +79,7 @@ export class Sim {
     this.placeMenuCamera(0); await this.precompile();
     this.last = performance.now(); r.setAnimationLoop((t) => this.tick(t));
     await step('Ready', 1); ui.loaded();
-    const code = new URLSearchParams(location.search).get('room'), back = takeResume(); this.ready = true; startPresence(this, ui.server);
+    const code = new URLSearchParams(location.search).get('room'), back = takeResume(); this.ready = true; startPresence(this, ui.server); account.start(ui);
     if (back) this.resumeFrom(back); else if (code) ui.invite(code); else ui.show('home');
   }
 
@@ -95,6 +96,8 @@ export class Sim {
       this.structs.dispose(); this.town = this.world = this.forest = this.ground = this.structs = this.townView = this.horizon = null; await step('Packing up', k0); }
     useMap(id); setAirMap(); const G = (this.worldGroup = new THREE.Group()), { heights, data, far } = src; this.scene.add(G);
     this.terrain = data ? new Terrain(heights, data.h0 || 0, data.hs) : new Terrain(heights); if (data?.levels) this.terrain.setLevels(data.levels); this.shade.load(this.terrain.H);
+    // Mist settles in the lowest third of the land
+    { const H = this.terrain.H, a = []; for (let i = 0; i < H.length; i += 97) a.push(H[i]); a.sort((x, y) => x - y); const lo = a[a.length * 0.06 | 0], mid = a[a.length * 0.45 | 0]; this.low_ = { base: Math.max(lo, MAP.water ? 0 : -1e9), height: clamp((mid - lo) * 0.8, 14, 130) }; }
     await step(data ? 'Building the town' : 'Raising structures', at(0.1));
     const t = this.terrain, town = (this.town = data ? buildTown(id, data, t.cover, t, LOCATIONS.filter((l) => l.map === id).map((l) => l.spawn)) : null), list = town ? town.list : buildStructures(t), flora = town ? { trees: town.trees, rocks: town.rocks } : buildFlora(t);
     if (town) { town.flow = data.flow; town.photo = data.photo; }
@@ -114,7 +117,7 @@ export class Sim {
     this.busy = true; this.ui.loading('Travelling there', this.want); this.osd.show(false); this.audio.update(this.quad, 0, 0, false);
     try {
       const time = settings.time, [src, clouds] = await Promise.all([this.fetchMap(id), time === this.shown ? this.sky.u.clouds.value : this.sky.load(time)]); await this.buildWorld(id, src, 0.1);
-      const q = this.q; if (q.grass) { this.grass = new Grass(this.ground, this.noise, this.scans, q.grass, q.radius); this.scene.add(this.grass.mesh); }
+      const q = this.q; if (q.grass) { this.grass = new Grass(this.ground, this.noise, this.scans, q.grass, q.radius); this.scene.add(this.grass.mesh); this.ease(); }
       this.light(time, clouds); await step('Compiling shaders', 0.92); await this.precompile();
     } finally { this.busy = false; this.last = performance.now(); if (this.world) { this.ui.loaded(); if (this.state === 'fly') this.osd.show(true); } }
   }
@@ -176,7 +179,9 @@ export class Sim {
     if (this.grass) { this.scene.remove(this.grass.mesh); this.grass.mesh.geometry.dispose(); this.grass.mesh.material.dispose(); this.grass = null; }
     if (q.grass) { this.grass = new Grass(this.ground, this.noise, this.scans, q.grass, q.radius); this.scene.add(this.grass.mesh); }
     if (this.air) { this.scene.remove(this.air.group); this.air.dispose(); this.air = null; } if (q.leaves) { this.air = new Air(q.leaves, q.motes); this.scene.add(this.air.group); }
-    CUT.value = q.samples ? 0.02 : 0.5; this.post.configure(q); this.resize();
+    CUT.value = q.samples ? 0.02 : 0.5; this.post.configure(q);
+    // Start at the sharpness this device managed last time
+    if (settings.scaleAuto && !this.learned) { let s = 1; try { s = parseFloat(localStorage.getItem('kestrel.pace')) || 1; } catch { /* first visit */ } this.pacer.scale = clamp(s, 0.6, 1); } this.learned = true; this.resize(); this.ease();
   }
   get ledIndex() { return Math.max(0, PATTERNS.findIndex((p) => p[0] === settings.led)); }
   /** Pixels covered by one metre at one metre, for point lights. */
@@ -190,7 +195,7 @@ export class Sim {
   setTime(id) { settings.time = id; return this.sync(); }
   /** Lights that only exist at night: floodlights and the drone's own headlight. */
   dusk(on) { this.structs.setNight(on); this.head.visible = on; }
-  light(id, clouds) { const p = PRESETS[id]; this.shown = id; this.sky.apply(p, clouds, this.scene, this.renderer, this.sun); this.night = id === 'night'; this.dusk(this.night); if (this.town) this.structs.mats.glass.emissiveIntensity = LIT.value * 1.5; this.film = p.film ?? 0.45; this.post.bloom.strength = this.night ? 0.42 : p.band || p.film ? 0.34 : 0.2; this.post.bloom.threshold = this.night ? 0.95 : 1.25; }
+  light(id, clouds) { const p = PRESETS[id]; this.shown = id; this.sky.apply(p, clouds, this.scene, this.renderer, this.sun); this.night = id === 'night'; this.dusk(this.night); if (this.town) this.structs.mats.glass.emissiveIntensity = LIT.value * 1.5; this.film = p.film ?? 0.45; this.mist = { ...this.low_, thick: (p.mist || 0) * 0.0021 * (MAP.town ? 0.6 : 0.8) }; this.post.bloom.strength = this.night ? 0.42 : p.band || p.film ? 0.34 : 0.2; this.post.bloom.threshold = this.night ? 0.95 : 1.25; }
   /** Same map: instant. Another map: loads it first. */
   async setLocation(id) {
     const l = (this.want = LOCATIONS.find((x) => x.id === id) || LOCATIONS[0]);
@@ -330,7 +335,8 @@ export class Sim {
   pose(dt) {
     const c = this.camera, g = this.drone.group, t = this.menuT, tall = c.aspect < 1, e = (this._pe ||= new THREE.Euler()), far = PAGES.has(this.ui.name) ? 60 : 1;
     c.updateMatrixWorld(); g.position.set(tall ? 0.02 : 0.2 + 0.24 * Math.min(c.aspect, 2.2), (tall ? 0.46 : 0.2) + 0.012 * Math.sin(t * 0.9), -1.25 * far).applyMatrix4(c.matrixWorld);
-    e.set(-1.02 + 0.05 * Math.sin(t * 0.7), 0.95 + 0.16 * Math.sin(t * 0.33), 0.1 + 0.1 * Math.sin(t * 0.51), 'YXZ'); g.quaternion.setFromEuler(e).premultiply(c.quaternion); this.drone.update(dt, 1500);
+    // The interceptor climbs away; the quads turn their camera and top side to the viewer
+    if (this.drone.kind !== 'interceptor') e.set(0.5 + 0.05 * Math.sin(t * 0.7), 2.5 + 0.22 * Math.sin(t * 0.33), 0.08 * Math.sin(t * 0.51), 'XYZ'); else e.set(-1.02 + 0.05 * Math.sin(t * 0.7), 0.95 + 0.16 * Math.sin(t * 0.33), 0.1 + 0.1 * Math.sin(t * 0.51), 'YXZ'); g.quaternion.setFromEuler(e).premultiply(c.quaternion); this.drone.update(dt, 1500);
   }
   /** Calm cruise: the camera glides after the quad, and most of the sway and roll is taken out. */
   steady(q, dt) {
@@ -397,7 +403,7 @@ export class Sim {
     if (gm.visible) { const lt = this.race.lapTime; if (!this.gi || G[this.gi]?.[0] > lt) this.gi = 0; while (this.gi < G.length - 2 && G[this.gi + 1][0] < lt) this.gi++; const a = G[this.gi], b = G[this.gi + 1] || a, k = clamp((lt - a[0]) / ((b[0] - a[0]) || 1)); gm.position.set(a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k); (this._a ||= new THREE.Quaternion()).set(...a.slice(4)).normalize(); gm.quaternion.set(...b.slice(4)).normalize().slerp(this._a, 1 - k); this.ghostModel.update(dt, 1800); if (gm.position.distanceTo(cam.position) < 0.8) gm.visible = false; }
 
     this.drone.lights.pattern = settings.led; this.drone.lights.update(dt, d.group.position, cam.position, this.lens, this.dark, 1, flying && !fpv); this.ghostModel.setKind(settings.airframe);
-    if (this.night) { const on = flying && settings.headlight && settings.led !== 'off'; this.head.intensity = on ? 150 : 0; if (on) { this.head.position.copy(d.group.position); this.head.target.position.set(0, 0.12, -1).applyQuaternion(d.group.quaternion).add(d.group.position); } }
+    if (this.night) { const on = flying && settings.headlight && settings.led !== 'off'; this.head.intensity = on ? 150 : 0; if (on) { this.head.position.set(0, 0.03, -0.16).applyQuaternion(d.group.quaternion).add(d.group.position); this.head.target.position.set(0, 0.12, -1).applyQuaternion(d.group.quaternion).add(d.group.position); } }
     // World follows the camera
     this.air?.update(cam.position, this.lens, flying ? d.group.position : null, this.armed ? clamp((q.m[0] + q.m[1] + q.m[2] + q.m[3]) / 9000) : 0, this.terrain);
     const cp = cam.position; this.sky.mesh.position.copy(cp); this.ground.update(cp, this.q.detail); this.forest.update(cp, this.q.trees); this.grass?.update(cp, cp.y - this.terrain.height(cp.x, cp.z)); this.structs.update(dt); this.townView?.update(dt, this.renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)) / 4, cp); this.gatesView.update(this.race.done ? -1 : this.race.next, TIME.value, this.night);
@@ -412,15 +418,17 @@ export class Sim {
     const home = this.loc.spawn, range = Math.hypot(q.p[0] - home.x, q.p[2] - home.z), an = fpv ? settings.analog : 0;
     this.renderer.info.reset();
     // Modest graphics chips redraw shadows every other frame
-    const sm = this.renderer.shadowMap; sm.autoUpdate = this.q.shadow > 1024 || menu; if (!sm.autoUpdate && ((this.odd = !this.odd) || this.cut > 0)) sm.needsUpdate = true;
+    const sm = this.renderer.shadowMap; sm.autoUpdate = this.q.shadow > 1024 || menu; if (!sm.autoUpdate && ((this.odd = ((this.odd || 0) + 1) % (this.lite ? 3 : 2)) === 0 || this.cut > 0)) sm.needsUpdate = true;
     const near = !fpv && settings.camera !== 'ground' || menu, chase = flying && settings.camera === 'chase', D = d.group.position;
-    this.post.render(dt, { film: this.film, long: chase, max: chase ? 0.1 : 0.07, keep: near && !(menu && PAGES.has(this.ui.name)) ? { p: D, r: 0.34 } : null, focus: near ? [Math.max(0.6, D.distanceTo(cp)), menu ? 0.0016 : 0.0026, 0.006] : null, sun: this.sky.sunDir, beams: this.night ? 0.12 : { golden: 0.5, midday: 0.16, overcast: 0.05, winterline: 0.55, autumn: 0.62 }[this.shown] ?? 0.2, cut: this.cut-- > 0 || menu, blur: chase ? settings.blur * 1.9 : fpv ? settings.blur : settings.blur * 0.4, lens: fpv ? 0.16 : 0, analog: an, noise: an ? clamp(smoothstep(350, 1700, range) * 0.75 + (this.crashed ? 0.35 : 0) + smoothstep(40, 130, this.edge ?? -1) + 0.03) : 0, fade: this.fade });
+    this.post.render(dt, { film: this.film, mist: this.mist, cast: this.sun.intensity > 1.4 && !this.night, lite: this.lite > 1, long: chase, max: chase ? 0.1 : 0.07, keep: near && !(menu && PAGES.has(this.ui.name)) ? { p: D, r: 0.34 } : null, focus: near ? [Math.max(0.6, D.distanceTo(cp)), menu ? 0.0016 : 0.0026, 0.006] : null, sun: this.sky.sunDir, beams: this.night ? 0.12 : { golden: 0.5, midday: 0.16, overcast: 0.05, winterline: 0.55, autumn: 0.62 }[this.shown] ?? 0.2, cut: this.cut-- > 0 || menu, blur: chase ? settings.blur * 1.9 : fpv ? settings.blur : settings.blur * 0.4, lens: fpv ? 0.16 : 0, analog: an, noise: an ? clamp(smoothstep(350, 1700, range) * 0.75 + (this.crashed ? 0.35 : 0) + smoothstep(40, 130, this.edge ?? -1) + 0.03) : 0, fade: this.fade });
     this.cut = Math.max(this.cut, 0); this.pace(raw);
   }
 
   get fps() { return this.pacer.fps; }
   /** Resizing wipes the canvas, so it waits until just before the next frame is drawn. Doing it here would flash black. */
-  pace(dt) { if (this.pacer.step(dt, settings.scaleAuto)) this.resized = true; }
+  pace(dt) { if (this.pacer.step(dt, settings.scaleAuto)) { this.resized = true; this.ease(); try { localStorage.setItem('kestrel.pace', this.pacer.scale.toFixed(1)); } catch { /* learned again next time */ } } }
+  /** As the picture gets coarser to keep the pace, effects go too: first grass, specks and shadow rate, then what is read from depth. */
+  ease() { const s = this.pacer.scale, l = (this.lite = s < 0.65 ? 2 : s < 0.85 ? 1 : 0), k = [1, 0.6, 0.35][l]; if (this.grass) this.grass.mesh.geometry.instanceCount = Math.round(this.q.grass * k); this.air?.thin(k); }
 }
 
 import.meta.hot?.accept(() => location.reload());

@@ -11,4 +11,7 @@ try { saved = JSON.parse(localStorage.getItem(KEY)); } catch { /* fresh start */
 export const settings = merge(DEFAULTS, saved);
 // The autumn light arrived after the first release: show it once to everyone still on the old default
 if (saved && !saved.airframe && settings.time === 'golden') settings.time = 'autumn';
-export function save() { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* storage blocked: settings last for this visit */ } }
+let after = null;
+/** Called after every save, for the account to pick up changes. */
+export function onSave(f) { after = f; }
+export function save() { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* storage blocked: settings last for this visit */ } after?.(); }

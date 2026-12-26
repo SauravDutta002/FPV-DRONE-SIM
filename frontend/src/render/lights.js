@@ -22,7 +22,11 @@ export class DroneLights {
   shape(kind) {
     const P = [], K = [], I = [], box = (w, h, d, x, y, z, ry, k) => { const g = new THREE.BoxGeometry(w, h, d); g.rotateY(ry); g.translate(x, y, z); const o = P.length / 3; P.push(...g.attributes.position.array); for (let i = 0; i < 24; i++) K.push(k); I.push(...Array.from(g.index.array, (i) => i + o)); }, spots = [];
     if (kind === 'interceptor') { MOTORS.forEach((m, i) => { const a = Math.atan2(m.x, m.z); box(0.0062, 0.0035, 0.036, m.x * 0.66, 0.0545 - 0.028, m.z * 0.66, a, i); spots.push([m.x * 0.7, 0.028, m.z * 0.7]); }); box(0.012, 0.004, 0.003, 0, 0.142, -0.0345, 0, 4); box(0.013, 0.013, 0.003, 0, -0.03, 0.0335, 0, 5); spots.push([0, 0.142, -0.039], [0, -0.03, 0.039]); }
-    else { MOTORS.forEach((m, i) => { box(0.0085, 0.0022, 0.062, m.x * 0.58, -0.0022, m.z * 0.58, Math.atan2(m.x, m.z), i); spots.push([m.x * 0.8, 0.012, m.z * 0.8]); }); box(0.03, 0.005, 0.003, 0, 0.006, -0.078, 0, 4); box(0.03, 0.006, 0.003, 0, 0.0145, 0.0862, 0, 5); spots.push([0, 0.012, -0.085], [0, 0.0145, 0.092]); }
+    else if (kind === 'cinewhoop') {
+      // A ring of light inside the lower lip of every duct
+      MOTORS.forEach((m, i) => { for (let j = 0; j < 20; j++) { const a = j / 20 * 6.2832; box(0.021, 0.0022, 0.0022, m.x + Math.sin(a) * 0.0675, -0.0125, m.z + Math.cos(a) * 0.0675, a, i); } spots.push([m.x, -0.016, m.z]); });
+      box(0.03, 0.003, 0.003, 0, 0.0135, -0.0775, 0, 4); box(0.034, 0.006, 0.003, 0, 0.018, 0.0765, 0, 5); spots.push([0, 0.0135, -0.083], [0, 0.018, 0.082]);
+    } else { MOTORS.forEach((m, i) => { box(0.0085, 0.0022, 0.062, m.x * 0.58, -0.0022, m.z * 0.58, Math.atan2(m.x, m.z), i); spots.push([m.x * 0.8, 0.012, m.z * 0.8]); }); box(0.03, 0.005, 0.003, 0, 0.006, -0.078, 0, 4); box(0.03, 0.006, 0.003, 0, 0.0145, 0.0862, 0, 5); spots.push([0, 0.012, -0.085], [0, 0.0145, 0.092]); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('k', new THREE.Float32BufferAttribute(K, 1)); g.setIndex(I);
     const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(spots.flat(), 3)); q.setAttribute('k', new THREE.Float32BufferAttribute([0, 1, 2, 3, 4, 5], 1)); return [g, q];
   }
@@ -42,7 +46,8 @@ export class DroneLights {
     if ((this.tick += dt) > 0.028 || !h) { this.tick = 0; this.path.unshift(p.clone()); if (this.path.length > TRAIL) this.path.pop(); } else h.copy(p);
     const a = this.pos.array, L = this.path, w = 0.05 * scale, d = (this._d ||= new THREE.Vector3()), v = (this._v ||= new THREE.Vector3());
     for (let i = 0; i < TRAIL; i++) { const q = L[Math.min(i, L.length - 1)], n = L[Math.min(i + 1, L.length - 1)], m = L[Math.max(0, Math.min(i, L.length - 1) - 1)]; d.subVectors(m, n); v.subVectors(cam, q); d.cross(v); const l = d.length(); d.multiplyScalar(l > 1e-6 ? w * (1 + v.length() * 0.012) / l : 0); a.set([q.x + d.x, q.y + d.y, q.z + d.z, q.x - d.x, q.y - d.y, q.z - d.z], i * 6); }
-    this.pos.needsUpdate = true; const g = (0.025 + 0.875 * dark) * 0.9;   // by day only a hint of it this.ribbon.uniforms.c.value.set(this.col[0].x * g, this.col[0].y * g, this.col[0].z * g);
+    this.pos.needsUpdate = true; const g = (0.025 + 0.875 * dark) * 0.9;   // by day only a hint of it
+    this.ribbon.uniforms.c.value.set(this.col[0].x * g, this.col[0].y * g, this.col[0].z * g);
   }
   dispose() { this.group.traverse((o) => o.geometry?.dispose()); this.trail.geometry.dispose(); for (const m of [this.strip, this.halo, this.ribbon]) m.dispose(); }
 }

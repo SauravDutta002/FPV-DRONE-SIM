@@ -19,12 +19,12 @@ export function setAirMap() { ATM.aMap.value.set([HALF + STEP / 2, SIZE + STEP])
 
 export const PRESETS = {
   // Low sun in thick warm air over turning leaves. autumn: how far foliage has turned. film: strength of the colour grade
-  autumn: { name: 'Autumn', sky: 'golden', cover: 0.24, autumn: 1, film: 1, az: 112, el: 17, sun: [1, 0.70, 0.40], sunI: 6.4, zenith: [0.27, 0.36, 0.47], horizon: [0.80, 0.68, 0.54], glow: [2.0, 1.42, 0.86], ground: [0.17, 0.12, 0.07], fog: 0.0011, cloud: 0.4, shade: 0.25, env: 0.88, exposure: 0.98, stars: 0 },
-  golden: { name: 'Golden hour', az: 112, el: 24, sun: [1, 0.74, 0.47], sunI: 5.6, zenith: [0.075, 0.19, 0.42], horizon: [0.36, 0.43, 0.55], glow: [1.12, 0.68, 0.38], ground: [0.16, 0.14, 0.1], fog: 0.00036, cloud: 0.5, shade: 0.45, env: 0.75, exposure: 1.02, stars: 0 },
-  midday: { name: 'Midday', az: 160, el: 54, sun: [1, 0.95, 0.86], sunI: 4.6, zenith: [0.06, 0.2, 0.55], horizon: [0.40, 0.57, 0.80], glow: [0.62, 0.72, 0.84], ground: [0.16, 0.17, 0.12], fog: 0.00025, cloud: 0.42, shade: 0.72, env: 0.8, exposure: 0.74, stars: 0 },
-  overcast: { name: 'Overcast', az: 200, el: 40, sun: [0.86, 0.9, 1], sunI: 1.3, zenith: [0.3, 0.35, 0.41], horizon: [0.56, 0.6, 0.63], glow: [0.66, 0.68, 0.7], ground: [0.14, 0.15, 0.13], fog: 0.0008, cloud: 0.95, shade: 0.35, env: 1.05, exposure: 0.92, stars: 0 },
-  winterline: { name: 'Winterline', az: -62, el: 2.4, sun: [1, 0.46, 0.2], sunI: 1.5, zenith: [0.045, 0.075, 0.2], horizon: [0.17, 0.145, 0.215], glow: [0.36, 0.19, 0.19], ground: [0.05, 0.045, 0.06], fog: 0.0007, cloud: 0.3, shade: 0.2, env: 1.0, exposure: 1.3, stars: 0.12, band: 1, lit: 0.85 },
-  night: { name: 'Night', lit: 1, az: 215, el: 34, sun: [0.55, 0.7, 1], sunI: 0.55, zenith: [0.004, 0.009, 0.024], horizon: [0.022, 0.036, 0.062], glow: [0.04, 0.055, 0.085], ground: [0.006, 0.008, 0.01], fog: 0.0006, cloud: 0.3, shade: 0.4, env: 0.9, exposure: 1.35, stars: 1 },
+  autumn: { name: 'Autumn', sky: 'golden', cover: 0.34, wisp: 0.8, mist: 1, autumn: 1, film: 1, az: 112, el: 17, sun: [1, 0.70, 0.40], sunI: 6.4, zenith: [0.17, 0.28, 0.43], horizon: [0.76, 0.64, 0.51], glow: [2.0, 1.42, 0.86], ground: [0.17, 0.12, 0.07], fog: 0.0009, cloud: 0.4, shade: 0.25, env: 0.88, exposure: 0.98, stars: 0 },
+  golden: { name: 'Golden hour', wisp: 0.55, mist: 0.7, az: 112, el: 24, sun: [1, 0.74, 0.47], sunI: 5.6, zenith: [0.075, 0.19, 0.42], horizon: [0.36, 0.43, 0.55], glow: [1.12, 0.68, 0.38], ground: [0.16, 0.14, 0.1], fog: 0.00036, cloud: 0.5, shade: 0.45, env: 0.75, exposure: 1.02, stars: 0 },
+  midday: { name: 'Midday', wisp: 0.4, mist: 0.12, az: 160, el: 54, sun: [1, 0.95, 0.86], sunI: 4.6, zenith: [0.06, 0.2, 0.55], horizon: [0.40, 0.57, 0.80], glow: [0.62, 0.72, 0.84], ground: [0.16, 0.17, 0.12], fog: 0.00025, cloud: 0.42, shade: 0.72, env: 0.8, exposure: 0.74, stars: 0 },
+  overcast: { name: 'Overcast', mist: 0.9, az: 200, el: 40, sun: [0.86, 0.9, 1], sunI: 1.3, zenith: [0.3, 0.35, 0.41], horizon: [0.56, 0.6, 0.63], glow: [0.66, 0.68, 0.7], ground: [0.14, 0.15, 0.13], fog: 0.0008, cloud: 0.95, shade: 0.35, env: 1.05, exposure: 0.92, stars: 0 },
+  winterline: { name: 'Winterline', mist: 0.5, az: -62, el: 2.4, sun: [1, 0.46, 0.2], sunI: 1.5, zenith: [0.045, 0.075, 0.2], horizon: [0.17, 0.145, 0.215], glow: [0.36, 0.19, 0.19], ground: [0.05, 0.045, 0.06], fog: 0.0007, cloud: 0.3, shade: 0.2, env: 1.0, exposure: 1.3, stars: 0.12, band: 1, lit: 0.85 },
+  night: { name: 'Night', mist: 0.6, lit: 1, az: 215, el: 34, sun: [0.55, 0.7, 1], sunI: 0.55, zenith: [0.004, 0.009, 0.024], horizon: [0.022, 0.036, 0.062], glow: [0.04, 0.055, 0.085], ground: [0.006, 0.008, 0.01], fog: 0.0006, cloud: 0.3, shade: 0.4, env: 0.9, exposure: 1.35, stars: 1 },
 };
 
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nvarying vec3 vFogPos;\n#endif';
@@ -132,12 +132,12 @@ export function makeNoise() {
 
 export class Sky {
   constructor(noise, shade) {
-    this.shade = shade; this.u = { zenith: { value: new THREE.Color() }, ground: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, cloud: { value: 0 }, stars: { value: 0 }, clouds: { value: null }, time: TIME, disc: { value: 1 }, cover: { value: 1 }, band: { value: 0 }, ...ATM };
+    this.shade = shade; this.u = { zenith: { value: new THREE.Color() }, ground: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, cloud: { value: 0 }, stars: { value: 0 }, clouds: { value: null }, time: TIME, disc: { value: 1 }, cover: { value: 1 }, wisp: { value: 0 }, band: { value: 0 }, ...ATM };
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false, uniforms: this.u,
       vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix)*position, 1.); gl_Position = p.xyww; }',
       fragmentShader: `
-        varying vec3 vD; uniform vec3 zenith, ground, sunCol, aFog, aFogSun, aSunDir; uniform float cloud, stars, time, disc, band, cover; uniform sampler2D clouds;
+        varying vec3 vD; uniform vec3 zenith, ground, sunCol, aFog, aFogSun, aSunDir; uniform float cloud, stars, time, disc, band, cover, wisp; uniform sampler2D clouds, aNoise;
         float h21(vec3 p){ p = fract(p*vec3(443.897,441.423,437.195)); p += dot(p,p.yzx+19.19); return fract((p.x+p.y)*p.z); }
         void main(){
           vec3 d = normalize(vD); float s = max(dot(d,aSunDir),0.), y = max(d.y,0.);
@@ -152,6 +152,11 @@ export class Sky {
           c += (1.-band)*sunCol * (.09*pow(s,28.) + .22*pow(s,380.)) ;
           if (stars > 0. && d.y > 0.) { vec3 q = floor(d*260.); float r = h21(q); vec3 f = fract(d*260.)-.5; c += stars * step(.9965,r) * smoothstep(.45,.0,length(f)) * (.25+1.2*fract(r*917.)) * vec3(.8,.9,1.); }
           c += (d.y > .026 || band < .5 ? 1. : .12) * sunCol * disc * smoothstep(.99985,.99994,s) * (stars > 0. ? 3. : 26.);
+          if (d.y > .02 && wisp > 0.) {
+            // High thin cloud drawn out by the wind, brightest around the sun
+            vec2 q = d.xz/(d.y+.16); q = mat2(.83,.56,-.56,.83)*q; vec2 w = vec2(texture2D(aNoise,q*.021+time*.00012).r, texture2D(aNoise,q*.033+.4).r)-.5; float f = texture2D(aNoise, q*vec2(.030,.105)+w*.22+time*vec2(.00025,0.)).r*.62 + texture2D(aNoise, q*vec2(.11,.42)+w*.5+time*vec2(.0005,0.)).g*.38;
+            float a = smoothstep(.46,.78,f)*smoothstep(.02,.22,d.y)*wisp*(.55+.45*texture2D(aNoise,q*.012+.7).r*1.6); c = mix(c, mix(hz*1.12+zenith*.25, sunCol*1.55, .22+.70*pow(s,6.)), clamp(a,0.,.85));
+          }
           if (d.y > .004) {
             // Volumetric clouds, ray-marched offline: colour in the top half of the image, coverage below
             float az = atan(d.z,d.x)/6.2831853+.5+time*.00006, v = sqrt(asin(min(d.y,1.))/1.5707963); v = clamp(v,.001,.999);
@@ -178,7 +183,7 @@ export class Sky {
     this.sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
     ATM.aFog.value.set(p.horizon); ATM.aFogSun.value.set(p.glow); ATM.aSunDir.value.set(this.sunDir.toArray());
     this.u.zenith.value.setRGB(...p.zenith); this.u.ground.value.setRGB(...p.ground); this.u.sunCol.value.setRGB(...p.sun);
-    this.u.cloud.value = p.cloud; this.u.cover.value = p.cover ?? 1; ATM.aTone.value[0] = p.autumn || 0; this.u.band.value = p.band || 0; LIT.value = p.lit || 0; this.u.stars.value = p.stars;
+    this.u.cloud.value = p.cloud; this.u.cover.value = p.cover ?? 1; this.u.wisp.value = p.wisp || 0; ATM.aTone.value[0] = p.autumn || 0; this.u.band.value = p.band || 0; LIT.value = p.lit || 0; this.u.stars.value = p.stars;
     this.shade.update(this.sunDir); ATM.aSky.value[0] = p.shade * (MAP.town ? 0.5 : 1); ATM.aSunCol.value.set(p.sun.map((v) => v * p.sunI));
     sun.color.setRGB(...p.sun); sun.intensity = p.sunI;
     scene.fog.density = p.fog * MAP.haze; scene.environmentIntensity = p.env * (MAP.town ? 1.35 : 1); renderer.toneMappingExposure = p.exposure;

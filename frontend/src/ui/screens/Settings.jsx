@@ -1,6 +1,6 @@
 import { settings } from '../../settings.js';
 import { PATTERNS } from '../../render/lights.js';
-import { Check, Page, Segments, Slider } from '../parts.jsx';
+import { AIRFRAMES, Check, Credits, Page, Segments, Slider } from '../parts.jsx';
 import { ui, useUI } from '../store.js';
 import { TOUCH } from '../../input/touch.js';
 
@@ -18,7 +18,7 @@ export function Settings() {
       <Range k="blur" label="Motion blur" min={0} max={1} step={0.1} />
       <Range k="analog" label="Analog video look" min={0} max={1} step={0.1} />
       <h3>Drone</h3>
-      <Segments label="Drone" options={[['interceptor', 'Interceptor'], ['freestyle', 'Freestyle quad']]} value={settings.airframe} onChange={(v) => ui.set('airframe', v)} />
+      <Segments label="Drone" options={AIRFRAMES} value={settings.airframe} onChange={(v) => ui.set('airframe', v)} />
       <h3>Drone lights</h3>
       <Segments label="Drone lights" options={PATTERNS} value={settings.led} onChange={(v) => ui.set('led', v)} />
       <Toggle k="headlight" label="Headlight at night" />
@@ -38,7 +38,7 @@ export function Settings() {
       {settings.quality === 'auto' && <p className="note">Auto picked {app.quality === 'mobile' ? 'a lighter setting for phones and tablets' : `${app.quality} for this graphics card`}.</p>}
       <Toggle k="scaleAuto" label="Lower resolution to keep 60 fps" />
     </section>
-  </div><p className="note">To see how many people play, this site counts visits: pilot name, place, type of device, and rooms joined. It does not store your address or location.</p></Page>;
+  </div><p className="note">To see how many people play, this site counts visits: pilot name, place, type of device, and rooms joined. It does not store your address or location.</p><h3>Map credits</h3><Credits /></Page>;
 }
 
 const KEYS = [['W S', 'Climb and descend'], ['A D', 'Yaw left and right'], ['↑ ↓', 'Pitch forward and back'], ['← →', 'Roll left and right'], ['Space', 'Arm or disarm'], ['R', 'Reset to the pad'], ['C', 'Change camera'], ['M', 'Change flight mode'], ['F', 'Follow a friend, or take back control'], ['L', 'Change drone lights'], ['H', 'Hide the display'], ['Esc', 'Pause']];

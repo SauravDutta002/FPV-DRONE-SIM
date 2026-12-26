@@ -8,7 +8,9 @@ create index if not exists sessions_started on kestrel.sessions (started_at desc
 create index if not exists sessions_visitor on kestrel.sessions (visitor);
 create table if not exists kestrel.visits (session uuid not null references kestrel.sessions on delete cascade, place text not null, day date not null default current_date, flown int not null default 0, primary key (session, place, day));
 create table if not exists kestrel.rooms (id uuid primary key, code text not null, host text not null, place text not null, opened_at timestamptz not null default now(), closed_at timestamptz, peak int not null default 1, pilots text[] not null default '{}');
-create index if not exists rooms_opened on kestrel.rooms (opened_at desc);`;
+create index if not exists rooms_opened on kestrel.rooms (opened_at desc);
+create table if not exists kestrel.accounts (sub text primary key, name text not null, saved jsonb, created_at timestamptz not null default now(), last_in timestamptz not null default now());
+create table if not exists kestrel.logins (key text primary key, sub text not null references kestrel.accounts on delete cascade, until timestamptz not null);`;
 
 export async function openDb(url) {
   const pool = new pg.Pool({ connectionString: url, max: 3, idleTimeoutMillis: 20000, connectionTimeoutMillis: 15000 });
@@ -17,7 +19,16 @@ export async function openDb(url) {
   // Rooms still marked open belong to a server that has since restarted
   await pool.query("update kestrel.rooms set closed_at = now() where closed_at is null and opened_at < now() - interval '1 minute'");
   const rows = async (q, a) => (await pool.query(q, a)).rows;
+  await pool.query('delete from kestrel.logins where until < now()');
   return {
+    /** Pilots who signed in. Only a digest of each session is stored, so the table alone cannot sign anyone in. */
+    accounts: {
+      async signIn(sub, name, key, until) { const [a] = await rows('insert into kestrel.accounts (sub, name) values ($1,$2) on conflict (sub) do update set last_in = now() returning sub, name, saved', [sub, name]); await pool.query('insert into kestrel.logins (key, sub, until) values ($1,$2,$3)', [key, sub, new Date(until)]); return a; },
+      async who(key) { return (await rows('select a.sub, a.name, a.saved from kestrel.logins l join kestrel.accounts a using (sub) where l.key = $1 and l.until > now()', [key]))[0] || null; },
+      async keep(sub, name, saved) { await pool.query('update kestrel.accounts set name = $2, saved = $3 where sub = $1', [sub, name, JSON.stringify(saved)]); },
+      async signOut(key) { await pool.query('delete from kestrel.logins where key = $1', [key]); },
+      async forget(sub) { await pool.query('delete from kestrel.accounts where sub = $1', [sub]); },
+    },
     async save(sessions, rooms) {
       const c = await pool.connect();
       try {

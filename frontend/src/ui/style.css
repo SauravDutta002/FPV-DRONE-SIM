@@ -107,3 +107,5 @@ html.touch,html.touch body{overscroll-behavior:none;-webkit-tap-highlight-color:
 }
 @media(max-width:700px){.menu{padding-inline:18px;gap:12px}.top{padding-inline:20px 10px}.menu .cta{flex-wrap:wrap}.menu .cta button{flex:1 1 40%}.menu .cta .go{flex-basis:100%;padding:15px}.pick .seg button{padding:10px 12px}.link.on{max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.word{left:20px;right:84px}.pct{right:20px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* Account */
+.top .link{white-space:nowrap;flex:none}.top .who{max-width:34vw;display:block;overflow:hidden;text-overflow:ellipsis}@media(max-width:520px){.top .link{padding-inline:10px}.top .tx:not(.on){display:none}.top .tx.on{max-width:30vw}}.sheet p:not(.err):not(.note){color:#e3e4e4}.sheet .note{margin:0}.gsi{min-height:44px;display:grid;color-scheme:light}.gsi[hidden]{display:none}.ask .cta{margin-top:12px}.sheet>.link{align-self:flex-start;color:var(--dim);font-size:14px}.page>h3{margin-top:24px}

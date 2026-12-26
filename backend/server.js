@@ -8,6 +8,7 @@ import { randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { caller, createAdmin, readBody } from './admin.js';
 import { Presence } from './presence.js';
+import { createAccounts, googleCheck } from './account.js';
 
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../frontend/dist');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
@@ -34,9 +35,10 @@ export function originCheck(list = '') {
   };
 }
 
-export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60000, db = null, password = null } = {}) {
+export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60000, db = null, password = null, check = googleCheck({ clientId: process.env.GOOGLE_CLIENT_ID || undefined }) } = {}) {
   const rooms = new Map(), allowed = originCheck(origins), presence = new Presence({ places: LOCATIONS, cleanName, db });
   const admin = createAdmin({ password, history: async (days) => (db ? db.history(days) : {}), live: () => ({ players: presence.list(), saving: !!db && !presence.failed, problem: presence.failed ? 'the database did not answer' : null, rooms: [...rooms.values()].map((r) => ({ code: r.code, place: r.location, time: r.time, opened: r.log.opened, pilots: r.pilots.map((p) => ({ id: p.id, name: p.name, host: p.id === r.host, joined: p.joined })) })) }) });
+  const accounts = createAccounts({ store: db?.accounts, check, allowed, cleanName });
   // Beats per address per minute, so nobody can flood the list
   const beats = new Map(); setInterval(() => beats.clear(), 60000).unref();
 
@@ -49,6 +51,7 @@ export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60
       if (!res.destroyed) res.writeHead(ok ? 204 : 400, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end(); return;
     }
     try { if (admin && await admin(req, res, p)) return; } catch (e) { console.error('admin', e.message); if (!res.headersSent) res.writeHead(500); res.end(); return; }
+    if (await accounts(req, res, p)) return;
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
     if (p === '/health') { res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
     const file = path.resolve(DIST, '.' + (p === '/' ? '/index.html' : p));

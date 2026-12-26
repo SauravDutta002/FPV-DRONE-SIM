@@ -3,11 +3,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ATM, LIT, TIME } from '../render/atmosphere.js';
 import { Batch } from './structures.js';
 
+const FINE = new Set(['shop', 'fabric', 'steel', 'wood', 'paint']);
 /** Homes with roofs, balconies and tanks, plus everything in town that moves or glows. */
 export class TownView {
   constructor(town, mats) {
     this.group = new THREE.Group(); this.town = town; this.t = 0; const B = new Map(), c = new THREE.Color(), M = new THREE.Matrix4();
-    const at = (m, x, z) => { const k = `${m}|${Math.floor(x / 420)}|${Math.floor(z / 420)}`; if (!B.has(k)) B.set(k, new Batch()); return B.get(k); };
+    // Walls and roofs in big blocks, so whole districts are one draw. Small things in small blocks: they are only drawn nearby
+    const at = (m, x, z) => { const R = FINE.has(m) ? 420 : 800, k = `${m}|${Math.floor(x / R)}|${Math.floor(z / R)}`; if (!B.has(k)) B.set(k, new Batch()); return B.get(k); };
     for (const h of town.houses) {
       if (h.poly) { this.outline(h, at, c); continue; }
       const k = Math.cos(h.yaw), n = Math.sin(h.yaw), P = (x, y, z) => [h.x + x * k + z * n, y, h.z - x * n + z * k], D = (x, y, z) => [x * k + z * n, y, -x * n + z * k];
@@ -46,7 +48,7 @@ export class TownView {
       at('steel', h.x, h.z).box(M4(w - 0.25, (h.y0 + h.y1) / 2, d + 0.07), 0.1, H, 0.1, S % 2 ? [0.32, 0.3, 0.27] : [0.12, 0.2, 0.16]);
       if (h.balcony) for (let y = h.y1 - 3; y > h.y0 + 2.2; y -= 3) { const z = h.balcony * (d + 0.55); at('plaster', h.x, h.z).box(M.makeRotationY(h.yaw).setPosition(...P(0, y, z)), h.w * 0.92, 0.16, 1.15, wall); at('paint', h.x, h.z).box(M.makeRotationY(h.yaw).setPosition(...P(0, y + 0.62, z + h.balcony * 0.53)), h.w * 0.92, 0.85, 0.07, h.seed % 2 ? wall : tin); }
     }
-    for (const [k, b] of B) { const m = new THREE.Mesh(b.build(), mats[k.split('|')[0]]); const fine = ['shop', 'fabric', 'steel', 'wood', 'paint'].includes(k.split('|')[0]); m.castShadow = !fine; m.receiveShadow = true; m.matrixAutoUpdate = false; m.geometry.computeBoundingSphere(); if (fine) (this.fine ||= []).push(m); else (this.solid ||= []).push(m); this.group.add(m); }
+    for (const [k, b] of B) { const m = new THREE.Mesh(b.build(), mats[k.split('|')[0]]); const fine = FINE.has(k.split('|')[0]); m.castShadow = !fine; m.receiveShadow = true; m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; m.geometry.computeBoundingSphere(); if (fine) (this.fine ||= []).push(m); else (this.solid ||= []).push(m); this.group.add(m); }
     if (town.marks.statue) this.statue(town.marks.statue, mats.paint);
     this.lamps(town.lamps); this.birds(); this.movers = []; this.trains(mats.paint); this.cabins(mats.paint); if (town.river) this.ganga(town, mats.paint);
   }

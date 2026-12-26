@@ -3,6 +3,7 @@ import { PRESETS } from '../render/atmosphere.js';
 import { LOCATIONS } from '../world/layout.js';
 import { fmt } from '../game/race.js';
 import { settings } from '../settings.js';
+import { account } from '../net/account.js';
 import Gimbals from './Gimbals.jsx';
 import { TOUCH } from '../input/touch.js';
 import { ui, useFrame, useUI } from './store.js';
@@ -45,6 +46,7 @@ export function Places({ current, disabled }) {
     </button></li>)}</ul>;
 }
 
+export const AIRFRAMES = [['interceptor', 'Interceptor'], ['freestyle', 'Freestyle quad'], ['cinewhoop', 'Cinewhoop']];
 /** One choice with its name beside it, for the menu. */
 export function Pick({ name, children }) { return <div className="pick"><span aria-hidden="true">{name}</span>{children}</div>; }
 
@@ -52,10 +54,9 @@ export function Times({ disabled }) {
   return <Segments label="Light" options={Object.entries(PRESETS).map(([k, p]) => [k, p.name])} value={settings.time} disabled={disabled} onChange={(v) => ui.setTime(v)} />;
 }
 
-/** The licences of the town data ask for credit wherever the maps are shown. */
-export function Credits({ location }) {
-  if (LOCATIONS.find((l) => l.id === location)?.map === 'valley') return null;
-  return <p className="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, Microsoft and Google Open Buildings, ESA WorldCover, Terrain Tiles. Contains modified Copernicus Sentinel data 2026</p>;
+/** The licences of the town data ask for a credit players can find. It lives on the settings page. */
+export function Credits() {
+  return <p className="note credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, Microsoft and Google Open Buildings, ESA WorldCover, Terrain Tiles. Contains modified Copernicus Sentinel data 2026</p>;
 }
 
 /** Frame shared by the menu screens: a quiet top line, and everything else along the bottom. */
@@ -63,8 +64,9 @@ export function Menu({ left, children }) {
   const { input } = useUI().app, pad = input.pad;
   return <><div className="scrim" />
     <header className="top">{left || <b><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l4 9v7l9 8v3l-9-3-2 4h-4l-2-4-9 3v-3l9-8v-7z" /></svg>Kestrel</b>}<span className="gap" />
-      {(pad || !TOUCH) && <button className={'link' + (pad ? ' on' : '')} onClick={() => ui.show('radio')}><i />{pad ? input.name : 'Connect transmitter'}</button>}
-      <button className="link" onClick={() => ui.show('settings')}>Settings</button></header>
+      {(pad || !TOUCH) && <button className={'link tx' + (pad ? ' on' : '')} onClick={() => ui.show('radio')}><i />{pad ? input.name : 'Connect transmitter'}</button>}
+      <button className="link" onClick={() => ui.show('settings')}>Settings</button>
+      <button className="link who" onClick={() => ui.show('account')}>{account.me ? settings.name : 'Sign in'}</button></header>
     <main className="menu">{children}</main></>;
 }
 
