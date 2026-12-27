@@ -36,11 +36,11 @@ export function originCheck(list = '') {
   };
 }
 
-export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60000, db = null, adminEmail = null, clientId = process.env.GOOGLE_CLIENT_ID || CLIENT_ID, check = googleCheck({ clientId }) } = {}) {
+export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60000, db = null, adminEmail = null, adminSite = process.env.ADMIN_SITE || 'https://kestrelfpv.vercel.app', clientId = process.env.GOOGLE_CLIENT_ID || CLIENT_ID, check = googleCheck({ clientId }) } = {}) {
   const rooms = new Map(), allowed = originCheck(origins), presence = new Presence({ places: LOCATIONS, cleanName, db });
   const { feedback, inbox } = createFeedback({ store: db?.feedback, allowed, cleanName, places: LOCATIONS });
-  const admin = createAdmin({ inbox, email: adminEmail, clientId, check, store: db?.admins, history: async (days) => (db ? db.history(days) : {}), live: () => ({ players: presence.list(), saving: !!db && !presence.failed, problem: presence.failed ? 'the database did not answer' : null, rooms: [...rooms.values()].map((r) => ({ code: r.code, place: r.location, time: r.time, opened: r.log.opened, pilots: r.pilots.map((p) => ({ id: p.id, name: p.name, host: p.id === r.host, joined: p.joined })) })) }) });
-  const accounts = createAccounts({ store: db?.accounts, check, allowed, cleanName });
+  const admin = createAdmin({ inbox, site: adminSite, email: adminEmail, clientId, check, store: db?.admins, history: async (days) => (db ? db.history(days) : {}), live: () => ({ players: presence.list(), saving: !!db && !presence.failed, problem: presence.failed ? 'the database did not answer' : null, rooms: [...rooms.values()].map((r) => ({ code: r.code, place: r.location, time: r.time, opened: r.log.opened, pilots: r.pilots.map((p) => ({ id: p.id, name: p.name, host: p.id === r.host, joined: p.joined })) })) }) });
+  const accounts = createAccounts({ store: db?.accounts, check, allowed, cleanName, isAdmin: (e) => !!adminAddress(adminEmail) && adminAddress(e) === adminAddress(adminEmail) });
   // Beats per address per minute, so nobody can flood the list
   const beats = new Map(); setInterval(() => beats.clear(), 60000).unref();
 

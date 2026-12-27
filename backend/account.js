@@ -42,7 +42,7 @@ export function memoryStore() {
 }
 
 /** Answers POST /account/google, load, save, out and forget. The session travels in the body, so no cookies are involved. */
-export function createAccounts({ store = memoryStore(), check = googleCheck(), allowed, cleanName }) {
+export function createAccounts({ store = memoryStore(), check = googleCheck(), allowed, cleanName, isAdmin = () => false }) {
   const hits = new Map(); setInterval(() => hits.clear(), 60000).unref();
   return async function accounts(req, res, p) {
     if (!p.startsWith('/account/')) return false;
@@ -54,7 +54,7 @@ export function createAccounts({ store = memoryStore(), check = googleCheck(), a
     try {
       if (p === '/account/google') {
         let g; try { g = await check(m.credential); } catch (e) { return say(e.busy ? 503 : 401); }
-        const token = randomBytes(32).toString('base64url'), a = await store.signIn(g.sub, cleanName(g.name), digest(token), Date.now() + DAYS * 86400000); return say(200, { token, ...out(a) });
+        const token = randomBytes(32).toString('base64url'), a = await store.signIn(g.sub, cleanName(g.name), digest(token), Date.now() + DAYS * 86400000); return say(200, { token, ...out(a), ...(isAdmin(g.email) && { admin: true }) });      // only makes the menu show a link; the panel checks for itself
       }
       if (typeof m.token !== 'string' || !/^[\w-]{43}$/.test(m.token)) return say(401); const key = digest(m.token), a = await store.who(key); if (!a) return say(401);
       if (p === '/account/load') return say(200, out(a));

@@ -49,7 +49,7 @@ class Account {
   }
   async finish(credential) {
     this.busy = true; this.err = ''; this.ui.touch();
-    try { const r = await this.post('google', { credential }); this.me = { token: r.token, dirty: false }; store(this.me); this.merge(r); this.ui.toast(`Signed in as ${settings.name}`); }
+    try { const r = await this.post('google', { credential }); this.me = { token: r.token, dirty: false, ...(r.admin === true && { admin: true }) }; store(this.me); this.merge(r); this.ui.toast(`Signed in as ${settings.name}`); }
     catch (e) { this.err = e.status === 401 ? 'Google’s answer could not be checked. Try again.' : 'The server did not answer. Wait a moment and try again.'; }
     this.busy = false; this.ui.touch();
   }

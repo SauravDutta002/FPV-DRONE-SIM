@@ -33,7 +33,7 @@ export function memorySessions() {
  * the game's own sign-in is useless here. It earns a random cookie that page scripts cannot read, good for 12 hours from
  * signing in, however much it is used. Without a valid ADMIN_EMAIL none of this exists.
  */
-export function createAdmin({ email, clientId, check, store = memorySessions(), inbox, live, history }) {
+export function createAdmin({ email, site, clientId, check, store = memorySessions(), inbox, live, history }) {
   const owner = adminAddress(email); if (!owner) return null;
   const digest = (t) => createHash('sha256').update(t).digest('hex'), who = digest(owner), secret = randomBytes(32), spent = new Map(), tries = new Map();
   const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(digest(a)), Buffer.from(digest(b)));
@@ -47,11 +47,13 @@ export function createAdmin({ email, clientId, check, store = memorySessions(), 
   setInterval(() => { const now = Date.now(); for (const [k, l] of tries) if (now - l.at(-1) > WINDOW) tries.delete(k); for (const [k, end] of spent) if (end < now) spent.delete(k); }, 60000).unref();
 
   return async function admin(req, res, p) {
-    if (p !== '/admin' && !p.startsWith('/admin/')) return false;
+    // The game's site hands its /admin on to /site/admin. At this server's own address there is no panel, only the way to it
+    const passed = p.startsWith('/site/'); if (passed) p = p.slice(5); if (p !== '/admin' && !p.startsWith('/admin/')) return false;
+    if (!passed && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')) { if (p === '/admin' && req.method === 'GET') { res.writeHead(302, { ...LOCKED, location: site + '/admin' }).end(); return true; } return json(res, 404, { error: 'Not found' }); }
     const now = Date.now();
     if (req.method === 'POST') {
-      // Only this page may post here
-      let from = null; try { from = new URL(req.headers.origin).host; } catch { /* no origin */ } if (from !== req.headers.host) return json(res, 403, { error: 'Not allowed' });
+      // Only this page may post here: on the game's site, or on this computer while developing
+      if (req.headers.origin !== (passed ? site : `http://${req.headers.host}`)) return json(res, 403, { error: 'Not allowed' });
       if (p === '/admin/logout') { const t = read(req, 'kestrel_admin'); if (t) await store.remove(digest(t)); return json(res, 200, { ok: true }, { 'set-cookie': cookie(req, 'kestrel_admin', '', 0) }); }
       if (p === '/admin/feedback/delete') {
         if (!await signedIn(req, now)) return json(res, 401, { error: 'Sign in first' });

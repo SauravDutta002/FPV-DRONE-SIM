@@ -91,7 +91,9 @@ In a room, press **Follow** and a friend's name, or **F**. Your drone flies itse
 
 ## Admin panel
 
-The room server has a private page at `/admin`, for example `https://your-server.onrender.com/admin`. It shows who is playing now, open rooms with their pilots, what players suggested, and the history of visits, places and rooms.
+The game's site has a private page at `/admin`, for example `https://kestrelfpv.vercel.app/admin`. It shows who is playing now, open rooms with their pilots, what players suggested, and the history of visits, places and rooms. Sign in to the game with the admin account and **Admin panel** appears in the top bar. The room server's own address only redirects there.
+
+The room server does the work, and `frontend/vercel.json` holds its address. If your site is not `https://kestrelfpv.vercel.app`, set `ADMIN_SITE` on the server.
 
 It needs two environment variables on the server, and is switched off without the first:
 
@@ -102,7 +104,7 @@ On your own computer, put them in `backend/.env`, one per line as `NAME=value`. 
 
 You sign in with Google, and stay signed in for 12 hours. Then you sign in again, even if the page was in use. No other account gets in, and there is no password. Changing `ADMIN_EMAIL` ends the old account's session.
 
-The server's own address, for example `https://your-server.onrender.com`, must be listed under **Authorised JavaScript origins** for the Google client ID. For your own computer, list `http://localhost` and `http://localhost:8787`.
+The address you open it at must be listed under **Authorised JavaScript origins** for the Google client ID. For your own computer, list `http://localhost` and `http://localhost:8787`.
 
 ## Sign in with Google
 
