@@ -25,7 +25,7 @@ export function googleCheck({ clientId = CLIENT_ID, getKeys = async () => { cons
     if (typeof body.sub !== 'string' || !/^\d{1,40}$/.test(body.sub)) throw new Error('no person in it');
     // Google only vouches for an address it runs itself: Gmail, or a company's Workspace (hd)
     const email = typeof body.email === 'string' && body.email_verified === true && (/@(gmail|googlemail)\.com$/i.test(body.email) || !!body.hd) ? body.email : null;
-    return { email, nonce: typeof body.nonce === 'string' ? body.nonce : null, sub: body.sub, name: typeof body.given_name === 'string' ? body.given_name : typeof body.name === 'string' ? body.name : '' };
+    return { email, at: body.iat * 1000, sub: body.sub, name: typeof body.given_name === 'string' ? body.given_name : typeof body.name === 'string' ? body.name : '' };
   };
 }
 

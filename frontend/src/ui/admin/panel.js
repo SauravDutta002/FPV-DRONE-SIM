@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id), PLACE = { mussoorie: 'Mussoorie', shimla: 'Shimla', rishikesh: 'Rishikesh', raiwala: 'Raiwala', meadow: 'Meadow circuit', ridge: 'Lake and ridge run', works: 'Concrete works', summit: 'Summit cruise' }, TIME = { autumn: 'Autumn', golden: 'Golden hour', midday: 'Midday', overcast: 'Overcast', winterline: 'Winterline', night: 'Night' };
-let days = 7, timer, at = 0;
+let days = 7, timer, at = 0, signedOut = () => {};
 /** Every value goes in as text, never as HTML: names come from strangers. */
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter((k) => k !== null)); return e; };
 const S = (tag, a, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in a) e.setAttribute(k, a[k]); if (text !== undefined) e.textContent = text; return e; };
@@ -27,10 +27,10 @@ function bars(id, data) {
   $(id).replaceChildren(svg);
 }
 
-async function get(url) { const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' }); if (r.status === 401) { signIn(); throw new Error('signed out'); } const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }
+async function get(url) { const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => { throw new Error($('notes') ? 'the server did not answer' : 'signed out'); }); if (r.status === 401) signedOut(); if (r.status === 401 || !$('notes')) throw new Error('signed out'); const j = await r.json(); if (!$('notes')) throw new Error('signed out'); if (!r.ok) throw new Error(j.error); return j; }
 async function live() {
   try {
-    const d = await get('/admin/live'), fly = d.players.filter((p) => p.flying).length; at = Date.now();
+    const d = await get('/api/admin/live'), fly = d.players.filter((p) => p.flying).length; at = Date.now();
     tiles('now', [[d.players.length, 'on the site'], [fly, 'flying'], [d.rooms.length, 'open rooms'], [d.rooms.reduce((a, r) => a + r.pilots.length, 0), 'pilots in rooms']]);
     table('players', ['Name', 'Doing', 'Place', 'Device', 'Controls', ['Here for', 'n'], ['In the air', 'n']], d.players.map((p) => [p.name, el('span', 'dot' + (p.flying ? ' on' : ''), p.flying ? 'Flying' : 'In the menu'), place(p.place), p.device, p.radio ? 'Transmitter' : p.device === 'Computer' ? 'Keyboard' : 'Touch', [ago(p.since), 'n'], [len(p.flown), 'n']]), 'Nobody is playing right now.');
     $('rooms').replaceChildren(...(d.rooms.length ? d.rooms.map((r) => el('article', 'room', el('header', '', el('b', '', r.code), el('span', '', `open ${ago(r.opened)}`)), el('div', '', `${place(r.place)}, ${TIME[r.time] || r.time}`), el('ul', '', ...(r.pilots.length ? r.pilots.map((p) => el('li', '', el('i', 'c' + p.id), p.name + (p.host ? ' (host)' : ''), el('em', '', ago(p.joined)))) : [el('li', 'none', 'Empty, closing soon')])))) : [el('p', 'none', 'No rooms are open.')]));
@@ -38,47 +38,34 @@ async function live() {
   } catch (e) { if (e.message !== 'signed out') $('fresh').textContent = `No answer. Last update ${at ? ago(at) + ' ago' : 'never'}`; }
 }
 async function history() {
-  for (const b of document.querySelectorAll('.seg button')) { b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(+b.dataset.d === days)); }
+  for (const b of $('period').children) { b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(+b.dataset.d === days)); }
   try {
-    const h = await get('/admin/history?days=' + days); if (!h.totals) { tiles('totals', []); for (const i of ['daily', 'places', 'sessions', 'past']) $(i).replaceChildren(el('p', 'none', 'No database is connected.')); return; }
+    const h = await get('/api/admin/history?days=' + days); if (!h.totals) { tiles('totals', []); for (const i of ['daily', 'places', 'sessions', 'past']) $(i).replaceChildren(el('p', 'none', 'No database is connected.')); return; }
     tiles('totals', [[h.totals.visitors, 'visitors'], [h.totals.sessions, 'visits'], [len(h.totals.flown), 'in the air']]); columns('daily', h.daily); bars('places', h.places);
     table('sessions', ['Name', 'Started', 'Last place', 'Device', ['Stayed', 'n'], ['In the air', 'n']], h.sessions.map((s) => [s.name, when(s.started_at), place(s.place), s.device, [len((new Date(s.last_seen) - new Date(s.started_at)) / 1000), 'n'], [len(s.flown), 'n']]), 'No visits yet.');
-    table('past', ['Code', 'Opened', 'Host', 'Place', ['Most pilots', 'n'], ['Open for', 'n'], 'Pilots'], h.rooms.map((r) => [r.code, when(r.opened_at), r.host, place(r.place), [r.peak, 'n'], [r.closed_at ? len((new Date(r.closed_at) - new Date(r.opened_at)) / 1000) : 'still open', 'n'], [r.pilots.join(', '), 'wide']]), 'No rooms yet.');
+    table('past', ['Code', 'Opened', 'Host', 'Place', ['Most pilots', 'n'], ['Open for', 'n'], 'Pilots'], h.rooms.map((r) => [r.code, when(r.opened_at), r.host, place(r.place), [r.peak, 'n'], [r.closed_at ? len((new Date(r.closed_at) - new Date(r.opened_at)) / 1000) : 'still open', 'n'], [r.pilots.join(', '), 'names']]), 'No rooms yet.');
   } catch (e) { if (e.message !== 'signed out') $('totals').replaceChildren(el('p', 'none', 'History could not be loaded: ' + e.message)); }
 }
 const KIND = { idea: 'Idea', map: 'New map', problem: 'Problem' };
 async function notes() {
   try {
-    const all = await get('/admin/feedback'); $('count').textContent = all.length || '';
+    const all = await get('/api/admin/feedback'); $('count').textContent = all.length || '';
     $('notes').replaceChildren(...(all.length ? all.map((f) => {
       const b = el('button', '', 'Delete'); let sure = false;
       b.addEventListener('click', async () => {
         if (!sure) { sure = true; b.textContent = 'Delete for good?'; setTimeout(() => { sure = false; b.textContent = 'Delete'; }, 4000); return; }
-        b.disabled = true; const r = await fetch('/admin/feedback/delete', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: f.id }) }).catch(() => null); if (r?.status === 401) signIn(); else if (r?.ok) notes(); else { b.disabled = false; b.textContent = 'Not deleted. Try again'; }
+        b.disabled = true; const r = await fetch('/api/admin/feedback/delete', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: f.id }) }).catch(() => null); if (r?.status === 401) signedOut(); else if (r?.ok) notes(); else { b.disabled = false; b.textContent = 'Not deleted. Try again'; }
       });
       return el('article', 'say ' + (KIND[f.kind] ? f.kind : ''), el('header', '', el('b', '', KIND[f.kind] || f.kind), el('span', '', `${f.name}, ${f.place ? place(f.place) + ', ' : ''}${f.device}, ${when(f.at)}`), b), el('p', '', f.text));
     }) : [el('p', 'none', 'No suggestions yet.')]));
   } catch (e) { if (e.message !== 'signed out') $('notes').replaceChildren(el('p', 'none', 'Suggestions could not be loaded: ' + e.message)); }
 }
-let lib, renew;
-const google = () => (lib ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok; s.onerror = () => { lib = null; s.remove(); no(new Error('no google')); }; document.head.append(s); }));
-/** Shows Google's button with a fresh one-time code, and renews it before it runs out. */
-async function button() {
-  clearTimeout(renew); if ($('login').hidden) return;
-  try {
-    const [r] = await Promise.all([fetch('/admin/start', { credentials: 'same-origin', cache: 'no-store' }), google()]); if (!r.ok) throw new Error('no code'); const { clientId, nonce } = await r.json(), g = window.google.accounts.id;
-    g.initialize({ client_id: clientId, nonce, callback: enter, auto_select: false, ux_mode: 'popup' }); g.disableAutoSelect(); $('google').replaceChildren(); g.renderButton($('google'), { theme: 'filled_black', size: 'large', text: 'signin_with', width: 280 }); renew = setTimeout(button, 8 * 60000);
-  } catch { $('msg').textContent = 'Google sign-in could not be loaded. Trying again shortly.'; renew = setTimeout(() => { $('msg').textContent = ''; button(); }, 15000); }
+const seen = () => { if (!document.hidden) live(); };
+/** Fills the admin screen and keeps it fresh. Returns a function that stops it. onSignedOut: the 12 hours are over. */
+export function start(onSignedOut) {
+  let n = 0, on = true; days = 7; signedOut = () => { if (on) onSignedOut(); };
+  $('period').addEventListener('click', (e) => { if (e.target.dataset.d) { days = +e.target.dataset.d; history(); } });
+  timer = setInterval(() => { if (document.hidden) return; live(); if (++n % 12 === 0) { history(); if (!$('notes').contains(document.activeElement)) notes(); } }, 5000);
+  document.addEventListener('visibilitychange', seen); live(); notes(); history();
+  return () => { on = false; clearInterval(timer); document.removeEventListener('visibilitychange', seen); };
 }
-async function enter({ credential }) {
-  $('msg').textContent = 'Checking';
-  try { const r = await fetch('/admin/login', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ credential }) }); if (r.ok) { $('msg').textContent = ''; open(); return; } $('msg').textContent = (await r.json()).error; } catch { $('msg').textContent = 'The server did not answer. Try again.'; }
-  button();
-}
-function signIn() { clearInterval(timer); const was = $('login').hidden; $('panel').hidden = true; $('login').hidden = false; for (const i of ['now', 'players', 'rooms', 'notes', 'count', 'totals', 'daily', 'places', 'sessions', 'past']) $(i).replaceChildren(); if (was) button(); }
-async function open() { clearTimeout(renew); $('login').hidden = true; $('panel').hidden = false; clearInterval(timer); let n = 0; timer = setInterval(() => { if (document.hidden) return; live(); if (++n % 12 === 0) { history(); if (!$('notes').contains(document.activeElement)) notes(); } }, 5000); await Promise.all([live(), notes(), history()]); }
-
-$('out').addEventListener('click', async () => { await fetch('/admin/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {}); signIn(); });
-document.querySelector('.seg').addEventListener('click', (e) => { if (e.target.dataset.d) { days = +e.target.dataset.d; history(); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('panel').hidden) live(); });
-fetch('/admin/live', { credentials: 'same-origin', cache: 'no-store' }).then((r) => (r.ok ? open() : signIn())).catch(signIn);

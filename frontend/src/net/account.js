@@ -39,8 +39,8 @@ class Account {
   clear() { clearTimeout(this.timer); this.me = null; store(null); }
 
   /** Google's own button, fetched only when someone opens the sign-in page. */
-  async button(el) {
-    this.err = '';
+  async button(el, then = null) {
+    this.err = ''; this.then = then;
     try {
       await (this.lib ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = ok; s.onerror = () => { this.lib = null; s.remove(); no(new Error('blocked')); }; document.head.append(s); }));
       const g = window.google.accounts.id; if (!this.set) { this.set = true; g.initialize({ client_id: CLIENT, callback: (r) => this.finish(r.credential), auto_select: false }); }
@@ -49,14 +49,17 @@ class Account {
   }
   async finish(credential) {
     this.busy = true; this.err = ''; this.ui.touch();
-    try { const r = await this.post('google', { credential }); this.me = { token: r.token, dirty: false, ...(r.admin === true && { admin: true }) }; store(this.me); this.merge(r); this.ui.toast(`Signed in as ${settings.name}`); }
+    try { const r = await this.post('google', { credential }); this.me = { token: r.token, dirty: false, ...(r.admin === true && { admin: true }) }; store(this.me); this.merge(r); if (r.admin) await this.admin('login', { credential });
+      this.ui.toast(`Signed in as ${settings.name}`); }
     catch (e) { this.err = e.status === 401 ? 'Google’s answer could not be checked. Try again.' : 'The server did not answer. Wait a moment and try again.'; }
-    this.busy = false; this.ui.touch();
+    this.busy = false; this.ui.touch(); if (!this.err) this.then?.();
   }
+  /** The admin account's second step, on the game's own address so its cookie stays there. The admin screen asks again if this fails. */
+  admin(what, body = {}) { return fetch('/api/admin/' + what, { method: 'POST', credentials: 'same-origin', body: JSON.stringify(body) }).catch(() => {}); }
   async leave(forget = false) {
     const t = this.me?.token; if (!t) return; this.busy = true; this.err = ''; this.ui.touch();
     try { if (this.me.dirty && !forget) await this.push(); await this.post(forget ? 'forget' : 'out', { token: t }); } catch (e) { if (forget && e.status !== 401) { this.busy = false; this.err = 'The server did not answer, so nothing was deleted. Try again.'; this.ui.touch(); return; } }
-    this.clear(); window.google?.accounts.id.disableAutoSelect(); this.busy = false; this.ui.toast(forget ? 'Your account was deleted' : 'Signed out'); this.ui.touch();
+    if (this.me?.admin) await this.admin('logout'); this.clear(); window.google?.accounts.id.disableAutoSelect(); this.busy = false; this.ui.toast(forget ? 'Your account was deleted' : 'Signed out'); this.ui.touch();
   }
 }
 export const account = new Account();

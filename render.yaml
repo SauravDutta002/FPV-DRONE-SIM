@@ -13,7 +13,7 @@ services:
       # Optional. Your Vercel address, to stop other sites using this server.
       - key: ALLOWED_ORIGINS
         sync: false
-      # For the admin panel at /admin: the one Google account that may open it, and the database.
+      # For the admin panel: the one Google account that may open it, and the database.
       # Type them into Render, never into this file.
       - key: ADMIN_EMAIL
         sync: false

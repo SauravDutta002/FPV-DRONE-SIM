@@ -39,7 +39,7 @@ export function originCheck(list = '') {
 export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60000, db = null, adminEmail = null, adminSite = process.env.ADMIN_SITE || 'https://kestrelfpv.vercel.app', clientId = process.env.GOOGLE_CLIENT_ID || CLIENT_ID, check = googleCheck({ clientId }) } = {}) {
   const rooms = new Map(), allowed = originCheck(origins), presence = new Presence({ places: LOCATIONS, cleanName, db });
   const { feedback, inbox } = createFeedback({ store: db?.feedback, allowed, cleanName, places: LOCATIONS });
-  const admin = createAdmin({ inbox, site: adminSite, email: adminEmail, clientId, check, store: db?.admins, history: async (days) => (db ? db.history(days) : {}), live: () => ({ players: presence.list(), saving: !!db && !presence.failed, problem: presence.failed ? 'the database did not answer' : null, rooms: [...rooms.values()].map((r) => ({ code: r.code, place: r.location, time: r.time, opened: r.log.opened, pilots: r.pilots.map((p) => ({ id: p.id, name: p.name, host: p.id === r.host, joined: p.joined })) })) }) });
+  const admin = createAdmin({ inbox, site: adminSite, email: adminEmail, check, store: db?.admins, history: async (days) => (db ? db.history(days) : {}), live: () => ({ players: presence.list(), saving: !!db && !presence.failed, problem: presence.failed ? 'the database did not answer' : null, rooms: [...rooms.values()].map((r) => ({ code: r.code, place: r.location, time: r.time, opened: r.log.opened, pilots: r.pilots.map((p) => ({ id: p.id, name: p.name, host: p.id === r.host, joined: p.joined })) })) }) });
   const accounts = createAccounts({ store: db?.accounts, check, allowed, cleanName, isAdmin: (e) => !!adminAddress(adminEmail) && adminAddress(e) === adminAddress(adminEmail) });
   // Beats per address per minute, so nobody can flood the list
   const beats = new Map(); setInterval(() => beats.clear(), 60000).unref();
@@ -175,7 +175,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const port = Number(process.env.PORT) || 8787, adminEmail = process.env.ADMIN_EMAIL || null;
   // The game runs without the database: a failure here only means history is not kept
   let db = null; if (process.env.DATABASE_URL) try { const { openDb } = await import('./db.js'); db = await openDb(process.env.DATABASE_URL); } catch (e) { console.error('Database not available:', e.message); }
-  const { server, wss, presence } = createServer({ db, adminEmail }); console.log(`Admin panel ${adminAddress(adminEmail) ? 'on at /admin' : adminEmail ? 'off (ADMIN_EMAIL is not one email address)' : 'off (no ADMIN_EMAIL)'}, history ${db ? 'on' : 'off'}`);
+  const { server, wss, presence } = createServer({ db, adminEmail }); console.log(`Admin panel ${adminAddress(adminEmail) ? 'on' : adminEmail ? 'off (ADMIN_EMAIL is not one email address)' : 'off (no ADMIN_EMAIL)'}, history ${db ? 'on' : 'off'}`);
   // Hosts send SIGTERM on every deploy: tell pilots, then exit
   process.on('SIGTERM', () => { for (const c of wss.clients) c.close(1012, 'restarting'); presence.flush().finally(() => server.close(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); });
   server.listen(port, () => {

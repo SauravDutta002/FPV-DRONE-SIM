@@ -65,7 +65,7 @@ export function Menu({ left, children }) {
   return <><div className="scrim" />
     <header className="top">{left || <b><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l4 9v7l9 8v3l-9-3-2 4h-4l-2-4-9 3v-3l9-8v-7z" /></svg>Kestrel</b>}<span className="gap" />
       {(pad || !TOUCH) && <button className={'link tx' + (pad ? ' on' : '')} onClick={() => ui.show('radio')}><i />{pad ? input.name : 'Connect transmitter'}</button>}
-      {account.me?.admin && <a className="link admin" href="/admin" target="_blank" rel="noreferrer">Admin <span>panel</span></a>}
+      {account.me?.admin && <button className="link admin" onClick={() => ui.show('admin')}>Admin <span>panel</span></button>}
       <button className="link" onClick={() => ui.openNote()}>Feedback</button>
       <button className="link" onClick={() => ui.show('settings')}>Settings</button>
       <button className="link who" onClick={() => ui.show('account')}>{account.me ? settings.name : 'Sign in'}</button></header>

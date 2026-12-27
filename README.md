@@ -91,9 +91,9 @@ In a room, press **Follow** and a friend's name, or **F**. Your drone flies itse
 
 ## Admin panel
 
-The game's site has a private page at `/admin`, for example `https://kestrelfpv.vercel.app/admin`. It shows who is playing now, open rooms with their pilots, what players suggested, and the history of visits, places and rooms. Sign in to the game with the admin account and **Admin panel** appears in the top bar. The room server's own address only redirects there.
+Sign in to the game with the admin's Google account and **Admin panel** appears in the top bar. Nobody else sees it, and there is no page or address for it. It shows who is playing now, open rooms with their pilots, what players suggested, and the history of visits, places and rooms.
 
-The room server does the work, and `frontend/vercel.json` holds its address. If your site is not `https://kestrelfpv.vercel.app`, set `ADMIN_SITE` on the server.
+The browser only draws it: the room server checks the account on every request. `frontend/vercel.json` passes `/api/admin` on to the server and holds its address. If your site is not `https://kestrelfpv.vercel.app`, set `ADMIN_SITE` on the server.
 
 It needs two environment variables on the server, and is switched off without the first:
 
@@ -102,9 +102,9 @@ It needs two environment variables on the server, and is switched off without th
 
 On your own computer, put them in `backend/.env`, one per line as `NAME=value`. Git ignores every env file. Restart the server after a change.
 
-You sign in with Google, and stay signed in for 12 hours. Then you sign in again, even if the page was in use. No other account gets in, and there is no password. Changing `ADMIN_EMAIL` ends the old account's session.
+The panel closes 12 hours after signing in, even if it was in use, and asks for Google again. There is no password. Changing `ADMIN_EMAIL` ends the old account's session.
 
-The address you open it at must be listed under **Authorised JavaScript origins** for the Google client ID. For your own computer, list `http://localhost` and `http://localhost:8787`.
+The address the game runs at must be listed under **Authorised JavaScript origins** for the Google client ID. For your own computer, list `http://localhost` and `http://localhost:8787`.
 
 ## Sign in with Google
 

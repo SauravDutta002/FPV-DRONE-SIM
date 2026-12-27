@@ -31,7 +31,7 @@ import { ui } from '../ui/store.js';
 import { TOUCH, fullscreen, stayAwake } from '../input/touch.js';
 import { OSD } from '../ui/osd.js';
 
-const REST = { roll: 0, pitch: 0, yaw: 0 }, DT = 0.001, PAGES = new Set(['settings', 'radio', 'tune', 'help', 'join', 'account']);
+const REST = { roll: 0, pitch: 0, yaw: 0 }, DT = 0.001, PAGES = new Set(['settings', 'radio', 'tune', 'help', 'join', 'account', 'admin']);
 const QUALITY = {
   low: { dpr: 0.8, samples: 0, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 40, detail: 0.5 },
   mobile: { dpr: 1.3, samples: 2, shadow: 0, grass: 0, radius: 20, bloom: false, trees: 34, detail: 0.5 },
