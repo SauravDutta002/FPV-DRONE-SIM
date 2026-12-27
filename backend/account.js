@@ -4,9 +4,9 @@ import { caller, readBody } from './admin.js';
 /*
  * Sign in with Google, for pilots. The browser gets a signed note from Google; this server checks the signature and
  * answers with a session of its own. What is kept: Google's number for the person, the name they fly under, and their
- * game settings and best laps. Not the email address. Nothing here opens the admin area.
+ * game settings and best laps. Not the email address, which only the admin area looks at. Nothing here opens that area.
  */
-export const CLIENT_ID = '922142400989-gbh9inloijsl0k9cpk6mh7gcqb9jr5me.apps.googleusercontent.com';   // public by design
+export const CLIENT_ID = '922142400989-1uak9q6ls7me3euehdp9cna3cjapotpc.apps.googleusercontent.com';   // public by design
 const KEYS = 'https://www.googleapis.com/oauth2/v3/certs', ISSUERS = new Set(['accounts.google.com', 'https://accounts.google.com']), DAYS = 90, MAX = 12000;
 const digest = (t) => createHash('sha256').update(t).digest('hex'), part = (s) => JSON.parse(Buffer.from(s, 'base64url').toString());
 
@@ -23,7 +23,9 @@ export function googleCheck({ clientId = CLIENT_ID, getKeys = async () => { cons
     if (body.aud !== clientId || !ISSUERS.has(body.iss)) throw new Error('meant for another site');
     if (!(body.exp * 1000 > now - 30000) || !(body.iat * 1000 < now + 300000)) throw new Error('out of date');
     if (typeof body.sub !== 'string' || !/^\d{1,40}$/.test(body.sub)) throw new Error('no person in it');
-    return { sub: body.sub, name: typeof body.given_name === 'string' ? body.given_name : typeof body.name === 'string' ? body.name : '' };
+    // Google only vouches for an address it runs itself: Gmail, or a company's Workspace (hd)
+    const email = typeof body.email === 'string' && body.email_verified === true && (/@(gmail|googlemail)\.com$/i.test(body.email) || !!body.hd) ? body.email : null;
+    return { email, nonce: typeof body.nonce === 'string' ? body.nonce : null, sub: body.sub, name: typeof body.given_name === 'string' ? body.given_name : typeof body.name === 'string' ? body.name : '' };
   };
 }
 

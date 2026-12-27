@@ -235,7 +235,7 @@ export class Sim {
   fly() { if (this.busy) return; fullscreen(); stayAwake(true); this.audio.start(); this.audio.setVolume(settings.volume); this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.osd.show(true); this.respawn(); save(); }
   pause() { if (this.state !== 'fly') return; stayAwake(false); this.state = 'pause'; this.input.capture = false; this.audio.update(this.quad, 0, 0, false); this.ui.show('pause'); }
   resume() { fullscreen(); stayAwake(true); this.state = 'fly'; this.input.capture = true; this.ui.show(null); this.last = performance.now(); }
-  toMenu() { this.following = null; stayAwake(false); this.state = 'menu'; this.input.capture = false; this.osd.show(false); this.audio.update(this.quad, 0, 0, false); this.respawn(true); this.lock = 0; this.ui.show(this.net.online ? 'room' : 'home'); }
+  toMenu() { this.following = null; stayAwake(false); this.state = 'menu'; this.input.capture = false; this.osd.show(false); this.audio.update(this.quad, 0, 0, false); this.respawn(true); this.lock = 0; this.ui.show(this.net.online ? 'room' : 'home'); this.ui.landed(this.airtime || 0); }
 
   bind() {
     addEventListener('resize', () => { this.resized = true; });
@@ -381,7 +381,7 @@ export class Sim {
     }
     if (this.resized) { this.resized = false; this.resize(); }
     const raw = Math.max(0, (now - this.last) / 1000), dt = Math.min(raw, 0.1); this.last = now; TIME.value += dt; ATM.aSky.value[1] = TIME.value;
-    this.input.poll(dt); if (this.state === 'fly') this.simulate(dt);
+    this.input.poll(dt); if (this.state === 'fly') { this.simulate(dt); if (this.armed) this.airtime = (this.airtime || 0) + dt; }
     const q = this.quad, d = this.drone; d.group.position.set(...q.p); d.group.quaternion.set(...q.q);
     d.update(dt, (q.m[0] + q.m[1] + q.m[2] + q.m[3]) / 4);
     const flying = this.state !== 'menu', fpv = flying && settings.camera === 'fpv'; d.group.visible = !fpv; d.setKind(settings.airframe);

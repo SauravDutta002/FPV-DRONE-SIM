@@ -6,9 +6,10 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
-import { caller, createAdmin, readBody } from './admin.js';
+import { adminAddress, caller, createAdmin, readBody } from './admin.js';
 import { Presence } from './presence.js';
-import { createAccounts, googleCheck } from './account.js';
+import { createFeedback } from './feedback.js';
+import { CLIENT_ID, createAccounts, googleCheck } from './account.js';
 
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../frontend/dist');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
@@ -35,9 +36,10 @@ export function originCheck(list = '') {
   };
 }
 
-export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60000, db = null, password = null, check = googleCheck({ clientId: process.env.GOOGLE_CLIENT_ID || undefined }) } = {}) {
+export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60000, db = null, adminEmail = null, clientId = process.env.GOOGLE_CLIENT_ID || CLIENT_ID, check = googleCheck({ clientId }) } = {}) {
   const rooms = new Map(), allowed = originCheck(origins), presence = new Presence({ places: LOCATIONS, cleanName, db });
-  const admin = createAdmin({ password, history: async (days) => (db ? db.history(days) : {}), live: () => ({ players: presence.list(), saving: !!db && !presence.failed, problem: presence.failed ? 'the database did not answer' : null, rooms: [...rooms.values()].map((r) => ({ code: r.code, place: r.location, time: r.time, opened: r.log.opened, pilots: r.pilots.map((p) => ({ id: p.id, name: p.name, host: p.id === r.host, joined: p.joined })) })) }) });
+  const { feedback, inbox } = createFeedback({ store: db?.feedback, allowed, cleanName, places: LOCATIONS });
+  const admin = createAdmin({ inbox, email: adminEmail, clientId, check, store: db?.admins, history: async (days) => (db ? db.history(days) : {}), live: () => ({ players: presence.list(), saving: !!db && !presence.failed, problem: presence.failed ? 'the database did not answer' : null, rooms: [...rooms.values()].map((r) => ({ code: r.code, place: r.location, time: r.time, opened: r.log.opened, pilots: r.pilots.map((p) => ({ id: p.id, name: p.name, host: p.id === r.host, joined: p.joined })) })) }) });
   const accounts = createAccounts({ store: db?.accounts, check, allowed, cleanName });
   // Beats per address per minute, so nobody can flood the list
   const beats = new Map(); setInterval(() => beats.clear(), 60000).unref();
@@ -51,7 +53,7 @@ export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60
       if (!res.destroyed) res.writeHead(ok ? 204 : 400, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end(); return;
     }
     try { if (admin && await admin(req, res, p)) return; } catch (e) { console.error('admin', e.message); if (!res.headersSent) res.writeHead(500); res.end(); return; }
-    if (await accounts(req, res, p)) return;
+    if (await accounts(req, res, p) || await feedback(req, res, p)) return;
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
     if (p === '/health') { res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
     const file = path.resolve(DIST, '.' + (p === '/' ? '/index.html' : p));
@@ -170,10 +172,10 @@ export function createServer({ origins = process.env.ALLOWED_ORIGINS, grace = 60
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   // Secrets: backend/.env on this computer, environment variables on the host. Never in the repository.
   try { process.loadEnvFile(path.join(path.dirname(fileURLToPath(import.meta.url)), '.env')); } catch { /* none here */ }
-  const port = Number(process.env.PORT) || 8787, password = process.env.ADMIN_PASSWORD || null;
+  const port = Number(process.env.PORT) || 8787, adminEmail = process.env.ADMIN_EMAIL || null;
   // The game runs without the database: a failure here only means history is not kept
   let db = null; if (process.env.DATABASE_URL) try { const { openDb } = await import('./db.js'); db = await openDb(process.env.DATABASE_URL); } catch (e) { console.error('Database not available:', e.message); }
-  const { server, wss, presence } = createServer({ db, password }); console.log(`Admin panel ${password ? 'on at /admin' : 'off (no ADMIN_PASSWORD)'}, history ${db ? 'on' : 'off'}`);
+  const { server, wss, presence } = createServer({ db, adminEmail }); console.log(`Admin panel ${adminAddress(adminEmail) ? 'on at /admin' : adminEmail ? 'off (ADMIN_EMAIL is not one email address)' : 'off (no ADMIN_EMAIL)'}, history ${db ? 'on' : 'off'}`);
   // Hosts send SIGTERM on every deploy: tell pilots, then exit
   process.on('SIGTERM', () => { for (const c of wss.clients) c.close(1012, 'restarting'); presence.flush().finally(() => server.close(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); });
   server.listen(port, () => {

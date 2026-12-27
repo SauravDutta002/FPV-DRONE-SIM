@@ -4,7 +4,7 @@ import { DEFAULTS, onSave, save, settings } from '../settings.js';
  * Sign in with Google. Optional: the game is the same without it. Signed in, a pilot's name, controls, tuning and best
  * laps follow them to any device. What belongs to the device (graphics level, chosen place) stays on it.
  */
-const CLIENT = import.meta.env?.VITE_GOOGLE_CLIENT_ID || '922142400989-gbh9inloijsl0k9cpk6mh7gcqb9jr5me.apps.googleusercontent.com';
+const CLIENT = import.meta.env?.VITE_GOOGLE_CLIENT_ID || '922142400989-1uak9q6ls7me3euehdp9cna3cjapotpc.apps.googleusercontent.com';
 const KEY = 'kestrel.account', LOCAL = new Set(['location', 'time', 'quality', 'scaleAuto', 'bests', 'name']);
 const store = (v) => { try { if (v) localStorage.setItem(KEY, JSON.stringify(v)); else localStorage.removeItem(KEY); } catch { /* lasts for this visit */ } };
 

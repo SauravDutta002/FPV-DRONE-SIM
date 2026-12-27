@@ -10,7 +10,10 @@ create table if not exists kestrel.visits (session uuid not null references kest
 create table if not exists kestrel.rooms (id uuid primary key, code text not null, host text not null, place text not null, opened_at timestamptz not null default now(), closed_at timestamptz, peak int not null default 1, pilots text[] not null default '{}');
 create index if not exists rooms_opened on kestrel.rooms (opened_at desc);
 create table if not exists kestrel.accounts (sub text primary key, name text not null, saved jsonb, created_at timestamptz not null default now(), last_in timestamptz not null default now());
-create table if not exists kestrel.logins (key text primary key, sub text not null references kestrel.accounts on delete cascade, until timestamptz not null);`;
+create table if not exists kestrel.logins (key text primary key, sub text not null references kestrel.accounts on delete cascade, until timestamptz not null);
+create table if not exists kestrel.admin_sessions (key text primary key, who text not null, until timestamptz not null);
+create table if not exists kestrel.feedback (id uuid primary key, kind text not null, body text not null, name text not null, place text, device text not null, at timestamptz not null default now());
+create index if not exists feedback_at on kestrel.feedback (at desc);`;
 
 export async function openDb(url) {
   const pool = new pg.Pool({ connectionString: url, max: 3, idleTimeoutMillis: 20000, connectionTimeoutMillis: 15000 });
@@ -28,6 +31,18 @@ export async function openDb(url) {
       async keep(sub, name, saved) { await pool.query('update kestrel.accounts set name = $2, saved = $3 where sub = $1', [sub, name, JSON.stringify(saved)]); },
       async signOut(key) { await pool.query('delete from kestrel.logins where key = $1', [key]); },
       async forget(sub) { await pool.query('delete from kestrel.accounts where sub = $1', [sub]); },
+    },
+    /** The admin's sessions, so a restart does not cut the 12 hours short. Digests only: of the cookie, and of the address it was for. */
+    admins: {
+      async add(key, who, until) { await pool.query('delete from kestrel.admin_sessions where until < now()'); await pool.query('insert into kestrel.admin_sessions (key, who, until) values ($1,$2,$3)', [key, who, new Date(until)]); },
+      async find(key) { const [s] = await rows('select who, until from kestrel.admin_sessions where key = $1 and until > now()', [key]); return s ? { who: s.who, until: s.until.getTime() } : null; },
+      async remove(key) { await pool.query('delete from kestrel.admin_sessions where key = $1', [key]); },
+    },
+    /** What players wrote. */
+    feedback: {
+      async add(f) { await pool.query('insert into kestrel.feedback (id, kind, body, name, place, device) values ($1,$2,$3,$4,$5,$6)', [f.id, f.kind, f.text, f.name, f.place, f.device]); },
+      async list() { return rows('select id, kind, body as text, name, place, device, at from kestrel.feedback order by at desc limit 200'); },
+      async remove(id) { await pool.query('delete from kestrel.feedback where id = $1', [id]); },
     },
     async save(sessions, rooms) {
       const c = await pool.connect();

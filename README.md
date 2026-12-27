@@ -91,20 +91,28 @@ In a room, press **Follow** and a friend's name, or **F**. Your drone flies itse
 
 ## Admin panel
 
-The room server has a private page at `/admin`, for example `https://your-server.onrender.com/admin`. It shows who is playing now, open rooms with their pilots, and the history of visits, places and rooms.
+The room server has a private page at `/admin`, for example `https://your-server.onrender.com/admin`. It shows who is playing now, open rooms with their pilots, what players suggested, and the history of visits, places and rooms.
 
 It needs two environment variables on the server, and is switched off without the first:
 
-- `ADMIN_PASSWORD`: at least 12 characters.
+- `ADMIN_EMAIL`: the one Google account that may open it. A Gmail address, or one on Google Workspace.
 - `DATABASE_URL`: a Postgres address, for the history.
 
-On your own computer, put them in `backend/.env`, which Git ignores. `backend/.env.example` shows the format. Changing the password signs everyone out.
+On your own computer, put them in `backend/.env`, one per line as `NAME=value`. Git ignores every env file. Restart the server after a change.
+
+You sign in with Google, and stay signed in for 12 hours. Then you sign in again, even if the page was in use. No other account gets in, and there is no password. Changing `ADMIN_EMAIL` ends the old account's session.
+
+The server's own address, for example `https://your-server.onrender.com`, must be listed under **Authorised JavaScript origins** for the Google client ID. For your own computer, list `http://localhost` and `http://localhost:8787`.
 
 ## Sign in with Google
 
 Optional for players. Signed in, their name, controls, tuning and best laps follow them to other devices. The server checks Google's signature itself (`backend/account.js`) and stores Google's account number, the pilot name and the game settings, not the email address. Players can delete their account from the same page. Without a database, accounts last until the server restarts.
 
 The Google client ID is in `backend/account.js` and `frontend/src/net/account.js`. To use another, set `GOOGLE_CLIENT_ID` on the server and `VITE_GOOGLE_CLIENT_ID` for the site. Every address the game runs at must be listed under **Authorised JavaScript origins** in the Google Cloud console.
+
+## Suggestions
+
+After a player's first flight, a small window asks for an idea, a new map or a problem. It comes up once per browser, and **Feedback** in the menu opens it at any time. Messages appear under **Suggestions** in the admin panel, with the pilot name, place and kind of device. Without a database, the latest 200 are kept until the server restarts.
 
 ## Changing the world
 

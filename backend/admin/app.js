@@ -46,13 +46,39 @@ async function history() {
     table('past', ['Code', 'Opened', 'Host', 'Place', ['Most pilots', 'n'], ['Open for', 'n'], 'Pilots'], h.rooms.map((r) => [r.code, when(r.opened_at), r.host, place(r.place), [r.peak, 'n'], [r.closed_at ? len((new Date(r.closed_at) - new Date(r.opened_at)) / 1000) : 'still open', 'n'], [r.pilots.join(', '), 'wide']]), 'No rooms yet.');
   } catch (e) { if (e.message !== 'signed out') $('totals').replaceChildren(el('p', 'none', 'History could not be loaded: ' + e.message)); }
 }
-function signIn() { clearInterval(timer); $('panel').hidden = true; $('login').hidden = false; $('login').querySelector('input').focus(); for (const i of ['now', 'players', 'rooms', 'totals', 'daily', 'places', 'sessions', 'past']) $(i).replaceChildren(); }
-async function open() { $('login').hidden = true; $('panel').hidden = false; clearInterval(timer); let n = 0; timer = setInterval(() => { if (document.hidden) return; live(); if (++n % 12 === 0) history(); }, 5000); await Promise.all([live(), history()]); }
+const KIND = { idea: 'Idea', map: 'New map', problem: 'Problem' };
+async function notes() {
+  try {
+    const all = await get('/admin/feedback'); $('count').textContent = all.length || '';
+    $('notes').replaceChildren(...(all.length ? all.map((f) => {
+      const b = el('button', '', 'Delete'); let sure = false;
+      b.addEventListener('click', async () => {
+        if (!sure) { sure = true; b.textContent = 'Delete for good?'; setTimeout(() => { sure = false; b.textContent = 'Delete'; }, 4000); return; }
+        b.disabled = true; const r = await fetch('/admin/feedback/delete', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: f.id }) }).catch(() => null); if (r?.status === 401) signIn(); else if (r?.ok) notes(); else { b.disabled = false; b.textContent = 'Not deleted. Try again'; }
+      });
+      return el('article', 'say ' + (KIND[f.kind] ? f.kind : ''), el('header', '', el('b', '', KIND[f.kind] || f.kind), el('span', '', `${f.name}, ${f.place ? place(f.place) + ', ' : ''}${f.device}, ${when(f.at)}`), b), el('p', '', f.text));
+    }) : [el('p', 'none', 'No suggestions yet.')]));
+  } catch (e) { if (e.message !== 'signed out') $('notes').replaceChildren(el('p', 'none', 'Suggestions could not be loaded: ' + e.message)); }
+}
+let lib, renew;
+const google = () => (lib ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok; s.onerror = () => { lib = null; s.remove(); no(new Error('no google')); }; document.head.append(s); }));
+/** Shows Google's button with a fresh one-time code, and renews it before it runs out. */
+async function button() {
+  clearTimeout(renew); if ($('login').hidden) return;
+  try {
+    const [r] = await Promise.all([fetch('/admin/start', { credentials: 'same-origin', cache: 'no-store' }), google()]); if (!r.ok) throw new Error('no code'); const { clientId, nonce } = await r.json(), g = window.google.accounts.id;
+    g.initialize({ client_id: clientId, nonce, callback: enter, auto_select: false, ux_mode: 'popup' }); g.disableAutoSelect(); $('google').replaceChildren(); g.renderButton($('google'), { theme: 'filled_black', size: 'large', text: 'signin_with', width: 280 }); renew = setTimeout(button, 8 * 60000);
+  } catch { $('msg').textContent = 'Google sign-in could not be loaded. Trying again shortly.'; renew = setTimeout(() => { $('msg').textContent = ''; button(); }, 15000); }
+}
+async function enter({ credential }) {
+  $('msg').textContent = 'Checking';
+  try { const r = await fetch('/admin/login', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ credential }) }); if (r.ok) { $('msg').textContent = ''; open(); return; } $('msg').textContent = (await r.json()).error; } catch { $('msg').textContent = 'The server did not answer. Try again.'; }
+  button();
+}
+function signIn() { clearInterval(timer); const was = $('login').hidden; $('panel').hidden = true; $('login').hidden = false; for (const i of ['now', 'players', 'rooms', 'notes', 'count', 'totals', 'daily', 'places', 'sessions', 'past']) $(i).replaceChildren(); if (was) button(); }
+async function open() { clearTimeout(renew); $('login').hidden = true; $('panel').hidden = false; clearInterval(timer); let n = 0; timer = setInterval(() => { if (document.hidden) return; live(); if (++n % 12 === 0) { history(); if (!$('notes').contains(document.activeElement)) notes(); } }, 5000); await Promise.all([live(), notes(), history()]); }
 
-$('login').querySelector('form').addEventListener('submit', async (e) => {
-  e.preventDefault(); const f = e.target, msg = f.querySelector('p'), b = f.querySelector('button'); b.disabled = true; msg.textContent = '';
-  try { const r = await fetch('/admin/login', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: f.password.value }) }); if (r.ok) { f.reset(); open(); } else msg.textContent = (await r.json()).error; } catch { msg.textContent = 'The server did not answer. Try again.'; } finally { b.disabled = false; }
-});
 $('out').addEventListener('click', async () => { await fetch('/admin/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {}); signIn(); });
 document.querySelector('.seg').addEventListener('click', (e) => { if (e.target.dataset.d) { days = +e.target.dataset.d; history(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('panel').hidden) live(); });
 fetch('/admin/live', { credentials: 'same-origin', cache: 'no-store' }).then((r) => (r.ok ? open() : signIn())).catch(signIn);

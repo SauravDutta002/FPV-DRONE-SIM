@@ -3,6 +3,7 @@ import { ui, useUI } from './ui/store.js';
 import Osd from './ui/Osd.jsx';
 import TouchControls from './ui/TouchControls.jsx';
 import FollowBar from './ui/FollowBar.jsx';
+import Feedback from './ui/Feedback.jsx';
 import { TOUCH, fullscreen } from './input/touch.js';
 
 // The simulator and the screens download behind the loading view
@@ -38,15 +39,16 @@ function Toast() {
 
 // On phones the first tap also fills the screen. Not while typing: the keyboard needs the room.
 let filled = !TOUCH;
-function firstTap(e) { if (!filled && ui.name !== 'join' && !e.target.closest('input')) { filled = true; fullscreen(); } }
+function firstTap(e) { if (!filled && ui.name !== 'join' && !e.target.closest('input,textarea')) { filled = true; fullscreen(); } }
 
 export default function App() {
-  const view = useRef(null), osd = useRef(null), { name, app } = useUI();
+  const view = useRef(null), osd = useRef(null), { name, app, note } = useUI();
   useEffect(() => { document.documentElement.classList.toggle('touch', TOUCH); start(view.current, osd.current); }, []);
   return <>
     <canvas id="view" ref={view} aria-label="Simulator view" />
     <Osd ref={osd} />
     <div id="ui" onClickCapture={(e) => { app?.audio.start(); firstTap(e); }}>{name && <Suspense fallback={null}><Screen name={name} /></Suspense>}</div>
+    {note.open && <Feedback />}
     <TouchControls />
     <FollowBar />
     <Toast />

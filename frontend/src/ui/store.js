@@ -30,7 +30,7 @@ class UI {
   device() { this.wiz = null; this.touch(); }
 
   // ---------- navigation ----------
-  show(name) { this.wiz = null; this.name = name; this.touch(); }
+  show(name) { this.wiz = null; this.name = name; if (!name) this.note = { ...this.note, open: false }; this.touch(); }
   back() {
     if (this.wiz) { this.closeWizard(); return; }
     if (this.name && !['home', 'pause', 'room'].includes(this.name)) this.show(this.app.state === 'pause' ? 'pause' : this.app.net.online ? 'room' : 'home');
@@ -39,6 +39,24 @@ class UI {
   // ---------- flight ----------
   restart() { this.app.reset(); this.app.resume(); }
   race() { this.app.net.send({ type: 'race' }); if (this.app.state === 'pause') this.app.resume(); }
+
+  // ---------- feedback ----------
+  note = { open: false, asked: false, kind: 'idea', text: '' };
+  setNote(patch) { this.note = { ...this.note, ...patch }; this.touch(); }
+  openNote(asked = false) { this.setNote({ open: true, asked }); }
+  closeNote() { this.setNote({ open: false }); }
+  /** After a real flight, once per browser: ask how it was. */
+  landed(seconds) {
+    if (seconds < 10 || this.note.seen) return; this.note.seen = true;
+    try { if (localStorage.getItem('kestrel.asked')) return; localStorage.setItem('kestrel.asked', '1'); } catch { /* asks once per visit */ } this.openNote(true);
+  }
+  /** Returns what went wrong, or nothing. The text stays until it has arrived. */
+  async sendNote() {
+    const { kind, text } = this.note, device = !TOUCH ? 'Computer' : Math.min(screen.width, screen.height) < 600 ? 'Phone' : 'Tablet';
+    try { const r = await fetch(this.server + '/feedback', { method: 'POST', body: JSON.stringify({ kind, text, name: settings.name, place: settings.location, device }), signal: AbortSignal.timeout(90000) }); if (r.status === 429) return 'That is a lot of messages. Try again later.'; if (!r.ok) throw new Error('refused'); }
+    catch { return 'It did not go through. Wait a moment and send it again.'; }
+    this.setNote({ open: false, text: '', kind: 'idea' }); this.toast('Thank you. Your message was sent');
+  }
 
   // ---------- settings ----------
   set(key, value) {

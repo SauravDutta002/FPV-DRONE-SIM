@@ -1,7 +1,9 @@
 node_modules/
 dist/
+# Settings and secrets: no env file of any kind goes to GitHub
 .env
-.env.local
+.env.*
+*.env
 .vercel/
 *.log
 .DS_Store
